@@ -70,7 +70,7 @@ public class CPHInline
 
     // Default Configuration Values
     private const string DefaultProvider = "gemini";
-    private const string DefaultGeminiModel = "gemini-2.5-flash-lite";
+    private const string DefaultGeminiModel = "gemini-3.5-flash-lite";
     private const string DefaultOpenAiModel = "gpt-4.1-mini";
     private const string DefaultAnthropicModel = "claude-haiku-4-5";
     private const string DefaultOpenRouterModel = "openrouter/free";

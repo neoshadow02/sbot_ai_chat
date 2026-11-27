@@ -266,7 +266,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
                 color="#00FFFF",
                 children=[
                     make_set_arg("cfg:provider", "aiChatProvider", "gemini", 0),
-                    make_set_arg("cfg:model", "aiChatModel", "gemini-2.5-flash-lite", 1),
+                    make_set_arg("cfg:model", "aiChatModel", "gemini-3.5-flash-lite", 1),
                     make_set_arg("cfg:apiUrl", "aiChatApiUrl", "", 2),
                     make_set_arg("cfg:apiKey", "aiChatApiKey", "", 3),
                     make_set_arg("cfg:allowLocalHttp", "aiChatAllowInsecureLocalHttp", "false", 4),

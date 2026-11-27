@@ -272,7 +272,7 @@ public class Program
 
                     var bot = CreateBot(dir);
                     bot.CPH.Args["aiChatProvider"] = "gemini";
-                    bot.CPH.Args["aiChatModel"] = "gemini-2.5-flash-lite";
+                    bot.CPH.Args["aiChatModel"] = "gemini-3.5-flash-lite";
                     bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1beta/models/{model}:generateContent";
                     bot.CPH.Args["aiChatLanguage"] = "de";
                     bot.CPH.Args["user"] = "Alice";
@@ -281,7 +281,7 @@ public class Program
 
                     Assert(bot.Execute(), "Execute returned false");
                     Assert(server.Requests.Count == 1, "Expected 1 HTTP request");
-                    Assert(server.Requests[0].Path.Contains("gemini-2.5-flash-lite:generateContent"), "Model placeholder not substituted");
+                    Assert(server.Requests[0].Path.Contains("gemini-3.5-flash-lite:generateContent"), "Model placeholder not substituted");
                     Assert(server.Requests[0].Headers["x-goog-api-key"] == "TEST_GEMINI_KEY_123", "x-goog-api-key header missing");
 
                     JObject reqJson = JObject.Parse(server.Requests[0].Body);
