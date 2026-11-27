@@ -31,6 +31,7 @@ DEFAULT_QUEUE_ID = "00000000-0000-0000-0000-000000000000"
 PORTABLE_REFERENCES = [
     r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll",
     r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Core.dll",
     r".\Newtonsoft.Json.dll",
 ]
 

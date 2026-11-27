@@ -3,7 +3,7 @@
 // Repository: https://github.com/neoshadow02/sbot_ai_chat
 // Author: NEoShadow02
 // Compatible with: C# 7.3 / .NET Framework 4.8 (Streamer.bot v0.2.4+ / v1.0+)
-// Required References: mscorlib.dll, System.dll, .\Newtonsoft.Json.dll
+// Required References: mscorlib.dll, System.dll, System.Core.dll, .\Newtonsoft.Json.dll
 //
 // Features:
 // - Multi-Provider AI Support: Google Gemini (native), OpenAI, Anthropic Claude,
