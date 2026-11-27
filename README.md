@@ -37,7 +37,8 @@ Standardmäßig vorkonfiguriert für **Google Gemini (Google AI Studio – inkl.
 7. [Mehrsprachigkeit (8 Sprachen + `custom`)](#-mehrsprachigkeit-8-sprachen--custom)
 8. [TTS & OBS-Overlay anbinden](#-tts--obs-overlay-anbinden)
 9. [Update-System (`update.sb` vs. `import.sb`)](#-update-system-updatesb-vs-importsb)
-10. [Entwicklung & Verifikation](#-entwicklung--verifikation)
+10. [Fehlerbehebung (Troubleshooting)](#-fehlerbehebung-troubleshooting)
+11. [Entwicklung & Verifikation](#-entwicklung--verifikation)
 
 ---
 
@@ -389,6 +390,51 @@ Falls das Repository privat ist, kann der Update-Checker optional mit einem **Fi
 - Umgebungsvariable `SBOT_AI_CHAT_GITHUB_TOKEN`.
 
 *(Das Token wird niemals in Streamer.bot-Einstellungen oder Global Variables gespeichert und ausschließlich an `api.github.com` / `raw.githubusercontent.com` gesendet.)*
+
+---
+
+## 🩺 Fehlerbehebung (Troubleshooting)
+
+### 1. C#-Kompilierungsfehler oder fehlende Referenzen (`Find Refs` & `Compile`)
+Falls Streamer.bot nach dem Import oder Update einen Kompilierungsfehler in **`AI Chat - Core`** meldet (z. B. fehlende Assembly/Referenz oder `Could not compile C# code`):
+
+1. Öffne in Streamer.bot unter **Actions** die Action **`AI Chat - Core`**.
+2. Mache einen Doppelklick auf die Sub-Action **`Execute C# Code`** (`AI Chat Core Engine`).
+3. Wechsle im Code-Editor oben auf den Tab **`References`**.
+4. Mache einen **Rechtsklick** in die Referenzliste und wähle **`Find Refs`** (Streamer.bot sucht und ergänzt fehlende Standard-DLLs automatisch).
+5. Prüfe, ob mindestens folgende drei Referenzen in der Liste stehen (ggf. per Rechtsklick → **Add Reference** aus dem Streamer.bot- bzw. .NET-Ordner ergänzen):
+   - `mscorlib.dll` (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll`)
+   - `System.dll` (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.dll`)
+   - `Newtonsoft.Json.dll` (`.\Newtonsoft.Json.dll` direkt im Streamer.bot-Ordner)
+6. Klicke unten auf **`Compile`** – im Ausgabefenster muss **`Compiled Successfully!`** erscheinen.
+7. Bestätige mit **`Save and Compile`**.
+
+### 2. Der `Import`-Button in Streamer.bot bleibt ausgegraut
+- Stelle sicher, dass mindestens **Streamer.bot v1.0.7** installiert ist.
+- Prüfe, ob der **gesamte** Inhalt aus [`import.sb`](import.sb) bzw. [`update.sb`](update.sb) ohne abgeschnittene Zeichen am Anfang/Ende kopiert wurde (muss mit `U0JBRR+LCAAAAAAA` beginnen).
+
+### 3. Meldung „API-Key fehlt“ trotz angelegter Datei
+- Prüfe den genauen Pfad: `<Streamer.bot-Ordner>\AIChat_Config\api_key.txt` (im selben Ordner, in dem auch `Streamer.bot.exe` liegt).
+- **Windows-Falle:** Wenn Dateinamenerweiterungen im Explorer ausgeblendet sind, heißt die Datei oft versehentlich `api_key.txt.txt`! Aktiviere im Explorer **Ansicht → Einblenden → Dateinamenerweiterungen**.
+- Bei Nutzung der Umgebungsvariable `SBOT_AI_CHAT_API_KEY`: Streamer.bot nach dem Anlegen **komplett beenden und neu starten**.
+
+### 4. HTTP `429` / Rate-Limit / Free Tier schnell aufgebraucht
+- Prüfe dein gewähltes Modell: Normale **Flash**-Modelle haben im Google Free Tier teils nur **~20 Anfragen/Tag**, während **Flash-Lite**-Modelle (z. B. `gemini-3.5-flash-lite` oder `gemini-2.5-flash-lite`) deutlich großzügiger sind (~500+ Anfragen/Tag).
+- Deine exakten Projekt-Limits siehst du live unter [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit). Das Google-Tageslimit wird täglich um **Mitternacht Pacific Time** (08:00 Uhr MEZ / 09:00 Uhr MESZ) zurückgesetzt.
+
+### 5. HTTP `400` / `404` (Ungültiges Modell oder Endpoint)
+- Prüfe `aiChatModel` auf Tippfehler und schaue bei deinem Anbieter nach, ob das Modell für deinen Account verfügbar ist (Google beschränkt ältere `2.5`-Modelle bei komplett neuen Accounts teils auf neuere `3.x`-Flash-Lite-Modelle).
+- Bei `aiChatProvider = gemini` muss `aiChatApiUrl` im Normalfall **leer** bleiben.
+
+### 6. Bot reagiert im Chat überhaupt nicht auf `!ai`
+- Prüfe unter **Commands**, ob `!ai` aktiviert (`Enabled`) ist und zu **`AI Chat - Command (!ai)`** verknüpft wurde.
+- **Test-Falle:** Teste `!ai` im Chat **nicht** mit deinem verbundenen **Bot-Account** – im Command ist `Ignore Bot Account = true` aktiv, damit keine Endlosschleifen entstehen! Nutze deinen Broadcaster- oder einen normalen Zuschauer-Account.
+- Prüfe das Streamer.bot-Log (**Action Queues → Action History** sowie die Log-Datei im `logs`-Ordner) nach Einträgen mit **`[AIChat]`**.
+
+### 7. Lokales Ollama / LM Studio antwortet nicht
+- Stelle sicher, dass Ollama bzw. der LM Studio Local Server läuft (`http://127.0.0.1:11434` bzw. `1234`) und das eingetragene Modell vorher heruntergeladen wurde (z. B. `ollama pull llama3.2`).
+- Erhöhe `aiChatTimeoutSeconds` in `AI Chat - Settings - Config` auf `35`–`60`, falls das Modell beim ersten Aufruf erst in den VRAM geladen werden muss.
+- Läuft der lokale Server auf einem **zweiten PC im Heimnetzwerk (LAN)** über `http://192.168.x.x:...`, muss zusätzlich `aiChatAllowInsecureLocalHttp` auf `true` gesetzt werden.
 
 ---
 
