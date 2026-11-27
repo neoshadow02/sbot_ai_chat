@@ -34,7 +34,7 @@ public class CPHInline
     // -------------------------------------------------------------------------
     // PROJECT & UPDATE CONSTANTS
     // -------------------------------------------------------------------------
-    private const string ScriptVersion = "1.0.1";
+    private const string ScriptVersion = "1.0.2";
     private const string GitHubRepoOwner = "neoshadow02";
     private const string GitHubRepoName = "sbot_ai_chat";
     private const string GitHubLatestReleaseUrl = "https://api.github.com/repos/" + GitHubRepoOwner + "/" + GitHubRepoName + "/releases/latest";
@@ -2451,8 +2451,38 @@ public class CPHInline
         catch (Exception ex)
         {
             CPH.LogWarn($"{LogTag} HTTP GET failed for '{expectedHost}': {SanitizeLogText(ex.Message)}");
+            LogGitHubTokenHint(ex);
             return null;
         }
+    }
+
+    // Private-repo hint: GitHub answers anonymous requests to private repos with 404 (or 401/403).
+    private void LogGitHubTokenHint(Exception ex)
+    {
+        try
+        {
+            var webEx = ex as WebException;
+            var httpResp = webEx != null ? webEx.Response as HttpWebResponse : null;
+            if (httpResp == null)
+                return;
+
+            int code = (int)httpResp.StatusCode;
+            if (code != 404 && code != 401 && code != 403)
+                return;
+
+            string tokenPath = GetGitHubTokenFilePath();
+            if (string.IsNullOrEmpty(ResolveGitHubToken()))
+            {
+                CPH.LogWarn($"{LogTag} HINT: HTTP {code} from GitHub. If the repository '{GitHubRepoOwner}/{GitHubRepoName}' is PRIVATE, a GitHub token is required. " +
+                    $"Create the file '{SanitizeLogText(tokenPath)}' (1 line: Fine-Grained PAT with 'Contents: Read-only' for this repo) " +
+                    $"or set the environment variable '{GitHubTokenEnvVar}' and restart Streamer.bot.");
+            }
+            else
+            {
+                CPH.LogWarn($"{LogTag} HINT: HTTP {code} from GitHub although a token was found. Check that the token is valid, not expired, and has 'Contents: Read-only' access to '{GitHubRepoOwner}/{GitHubRepoName}'.");
+            }
+        }
+        catch { }
     }
 
     private string ReadStreamBoundedUtf8(Stream stream, int maxBytes)
