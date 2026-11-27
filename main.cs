@@ -1869,6 +1869,9 @@ public class CPHInline
 
     // =========================================================================
     // PERMISSION CHECKS (DEFENSE-IN-DEPTH)
+    // NOTE: Streamer.bot Twitch 'Command Triggered' does NOT populate %isBroadcaster%!
+    //       Always check Shared Chat guest flag, role=4, %broadcastUserId%/Name/User,
+    //       and CPH.TwitchGetBroadcaster() fallback.
     // =========================================================================
     private bool IsEditorTestContext()
     {
@@ -1882,18 +1885,110 @@ public class CPHInline
                string.IsNullOrEmpty(msgId);
     }
 
+    private bool IsCurrentUserBroadcaster()
+    {
+        // Shared Chat safety (Streamer.bot v1.0+): never treat a guest channel's broadcaster as our broadcaster
+        if (GetArgBool("isFromSharedChatGuest"))
+            return false;
+
+        // 1. Explicit boolean flags (YouTube isOwner, custom/test triggers)
+        if (GetArgBool("isBroadcaster") || GetArgBool("isOwner") || GetArgBool("isChannelOwner"))
+            return true;
+
+        // 2. Streamer.bot Twitch/Kick role argument (4 = Broadcaster, 3 = Moderator, 2 = VIP, 1 = Viewer)
+        string role = GetArgString("role");
+        if (role == "4" || string.Equals(role, "broadcaster", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // 3. Streamer.bot Command Triggered broadcaster variables (%broadcastUserId%, %broadcastUserName%, %broadcastUser%)
+        string userId = GetArgString("userId");
+        string userLogin = GetArgString("userName");
+        string userDisplay = GetArgString("user");
+        string effectiveLogin = !string.IsNullOrEmpty(userLogin) ? userLogin : userDisplay;
+
+        string bcId = GetArgString("broadcastUserId");
+        string bcLogin = GetArgString("broadcastUserName");
+        string bcDisplay = GetArgString("broadcastUser");
+
+        if (!string.IsNullOrEmpty(userId) && !string.IsNullOrEmpty(bcId))
+            return string.Equals(userId, bcId, StringComparison.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrEmpty(effectiveLogin) && !string.IsNullOrEmpty(bcLogin))
+            return string.Equals(effectiveLogin, bcLogin, StringComparison.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrEmpty(userDisplay) && !string.IsNullOrEmpty(bcDisplay))
+            return string.Equals(userDisplay, bcDisplay, StringComparison.OrdinalIgnoreCase);
+
+        // 4. Fallback: query connected Twitch broadcaster directly via CPH.TwitchGetBroadcaster()
+        return IsConnectedTwitchBroadcaster(userId, effectiveLogin, userDisplay);
+    }
+
+    protected virtual bool IsConnectedTwitchBroadcaster(string userId, string userLogin, string userDisplay)
+    {
+        try
+        {
+            string source = GetArgString("commandSource").ToLowerInvariant();
+            if (!string.IsNullOrEmpty(source) && source != "twitch")
+                return false;
+
+            var bc = CPH.TwitchGetBroadcaster();
+            if (bc == null)
+                return false;
+
+            if (!string.IsNullOrEmpty(userId) && !string.IsNullOrEmpty(bc.UserId))
+                return string.Equals(userId, bc.UserId, StringComparison.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrEmpty(userLogin) && !string.IsNullOrEmpty(bc.UserLogin))
+                return string.Equals(userLogin, bc.UserLogin, StringComparison.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrEmpty(userDisplay) && !string.IsNullOrEmpty(bc.UserName))
+                return string.Equals(userDisplay, bc.UserName, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            CPH.LogWarn($"{LogTag} TwitchGetBroadcaster fallback failed: {SanitizeLogText(ex.Message)}");
+        }
+        return false;
+    }
+
+    private bool IsCurrentUserMod()
+    {
+        if (GetArgBool("isFromSharedChatGuest"))
+            return false;
+
+        if (GetArgBool("isMod") || GetArgBool("isModerator"))
+            return true;
+
+        string role = GetArgString("role");
+        return role == "3" ||
+               string.Equals(role, "moderator", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(role, "mod", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsCurrentUserVip()
+    {
+        if (GetArgBool("isFromSharedChatGuest"))
+            return false;
+
+        if (GetArgBool("isVip"))
+            return true;
+
+        string role = GetArgString("role");
+        return role == "2" || string.Equals(role, "vip", StringComparison.OrdinalIgnoreCase);
+    }
+
     private bool HasBroadcasterPermission(out string displayUser)
     {
         displayUser = ResolveDisplayUserName();
         if (IsEditorTestContext()) return true;
-        return GetArgBool("isBroadcaster");
+        return IsCurrentUserBroadcaster();
     }
 
     private bool HasAdminPermission(out string displayUser)
     {
         displayUser = ResolveDisplayUserName();
         if (IsEditorTestContext()) return true;
-        return GetArgBool("isBroadcaster") || GetArgBool("isModerator");
+        return IsCurrentUserBroadcaster() || IsCurrentUserMod();
     }
 
     private bool HasAllowedRole(string allowedRoles)
@@ -1901,10 +1996,10 @@ public class CPHInline
         if (allowedRoles == "everyone") return true;
         if (IsEditorTestContext()) return true;
 
-        bool isBroadcaster = GetArgBool("isBroadcaster");
-        bool isMod = GetArgBool("isModerator");
-        bool isVip = GetArgBool("isVip");
-        bool isSub = GetArgBool("isSubscribed");
+        bool isBroadcaster = IsCurrentUserBroadcaster();
+        bool isMod = IsCurrentUserMod();
+        bool isVip = IsCurrentUserVip();
+        bool isSub = !GetArgBool("isFromSharedChatGuest") && GetArgBool("isSubscribed");
 
         switch (allowedRoles)
         {

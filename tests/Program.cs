@@ -5,12 +5,25 @@ using System.Reflection;
 using System.Text;
 using Newtonsoft.Json.Linq;
 
+public class MockTwitchUser
+{
+    public string UserId;
+    public string UserLogin;
+    public string UserName;
+}
+
 public class MockCPH
 {
     public Dictionary<string, object> Args = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, object> Globals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     public List<string> SentMessages = new List<string>();
     public List<string> Logs = new List<string>();
+    public MockTwitchUser ConnectedBroadcaster = null;
+
+    public MockTwitchUser TwitchGetBroadcaster()
+    {
+        return ConnectedBroadcaster;
+    }
 
     public bool TryGetArg<T>(string argName, out T value)
     {
@@ -715,6 +728,90 @@ public class Program
                     server.Handler = req => Tuple.Create(401, "{\"error\":{\"code\":401,\"message\":\"Unauthorized\"}}");
                     bot.Execute();
                     Assert(server.Requests.Count == 1, "HTTP 401 must NOT trigger fallback model");
+                });
+
+                RunTest("11. Streamer.bot Twitch Broadcaster detection without %isBroadcaster% (role=4, broadcastUserId, TwitchGetBroadcaster, Shared Chat guest block)", () =>
+                {
+                    string dir = Path.Combine(tempRoot, "t11");
+                    Directory.CreateDirectory(dir);
+                    Func<string, int, string> releaseJson = (u, t) =>
+                        "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_ai_chat/releases/tag/v2.0.0\"}";
+
+                    // Case A: Twitch Command Triggered with role="4" (NO isBroadcaster arg!) -> ALLOWED
+                    var botA = CreateBot(dir);
+                    botA.OnFetchReleaseJson = releaseJson;
+                    botA.CPH.Args["user"] = "StreamerDE";
+                    botA.CPH.Args["userName"] = "streamerde";
+                    botA.CPH.Args["userId"] = "12345";
+                    botA.CPH.Args["role"] = "4";
+                    botA.CheckUpdateManual();
+                    Assert(botA.CPH.SentMessages[0].Contains("v2.0.0"), "role=4 should be recognized as Broadcaster");
+
+                    // Case B: broadcastUserId match (NO isBroadcaster, NO role) -> ALLOWED
+                    var botB = CreateBot(dir);
+                    botB.OnFetchReleaseJson = releaseJson;
+                    botB.CPH.Args["user"] = "StreamerDE";
+                    botB.CPH.Args["userId"] = "12345";
+                    botB.CPH.Args["broadcastUserId"] = "12345";
+                    botB.CheckUpdateManual();
+                    Assert(botB.CPH.SentMessages[0].Contains("v2.0.0"), "broadcastUserId match should be recognized as Broadcaster");
+
+                    // Case C: Anti-spoofing - userId != broadcastUserId even if display name matches -> DENIED
+                    var botC = CreateBot(dir);
+                    botC.OnFetchReleaseJson = releaseJson;
+                    botC.CPH.Args["user"] = "StreamerDE";
+                    botC.CPH.Args["userName"] = "streamerde";
+                    botC.CPH.Args["userId"] = "99999";
+                    botC.CPH.Args["broadcastUserId"] = "12345";
+                    botC.CPH.Args["broadcastUserName"] = "streamerde";
+                    botC.CheckUpdateManual();
+                    Assert(botC.CPH.SentMessages[0].Contains("❌"), "Mismatched userId vs broadcastUserId MUST be denied");
+
+                    // Case D: CPH.TwitchGetBroadcaster() fallback when role & broadcastUserId absent -> ALLOWED on Twitch
+                    var botD = CreateBot(dir);
+                    botD.OnFetchReleaseJson = releaseJson;
+                    botD.CPH.ConnectedBroadcaster = new MockTwitchUser { UserId = "12345", UserLogin = "streamerde", UserName = "StreamerDE" };
+                    botD.CPH.Args["user"] = "StreamerDE";
+                    botD.CPH.Args["userId"] = "12345";
+                    botD.CPH.Args["commandSource"] = "twitch";
+                    botD.CheckUpdateManual();
+                    Assert(botD.CPH.SentMessages[0].Contains("v2.0.0"), "CPH.TwitchGetBroadcaster() fallback should work on Twitch");
+
+                    // Case E: YouTube source must NOT match TwitchGetBroadcaster fallback -> DENIED
+                    var botE = CreateBot(dir);
+                    botE.OnFetchReleaseJson = releaseJson;
+                    botE.CPH.ConnectedBroadcaster = new MockTwitchUser { UserId = "12345", UserLogin = "streamerde", UserName = "StreamerDE" };
+                    botE.CPH.Args["user"] = "StreamerDE";
+                    botE.CPH.Args["userId"] = "12345";
+                    botE.CPH.Args["commandSource"] = "youtube";
+                    botE.CheckUpdateManual();
+                    Assert(botE.CPH.SentMessages[0].Contains("❌"), "YouTube commandSource must not use TwitchGetBroadcaster fallback");
+
+                    // Case F: Shared Chat guest broadcaster -> ALWAYS DENIED even with isBroadcaster=true & role=4
+                    var botF = CreateBot(dir);
+                    botF.OnFetchReleaseJson = releaseJson;
+                    botF.CPH.Args["user"] = "GuestBroadcaster";
+                    botF.CPH.Args["userId"] = "77777";
+                    botF.CPH.Args["isBroadcaster"] = true;
+                    botF.CPH.Args["role"] = "4";
+                    botF.CPH.Args["isFromSharedChatGuest"] = true;
+                    botF.CheckUpdateManual();
+                    Assert(botF.CPH.SentMessages[0].Contains("❌"), "Shared Chat guest must ALWAYS be denied");
+
+                    // Case G: role="3" (Moderator) -> allowed for !ai stats, DENIED for !aiUpdate
+                    var botG = CreateBot(dir);
+                    botG.OnFetchReleaseJson = releaseJson;
+                    botG.CPH.Args["user"] = "TwitchMod";
+                    botG.CPH.Args["userId"] = "55555";
+                    botG.CPH.Args["role"] = "3";
+                    botG.CPH.Args["rawInput"] = "stats";
+                    botG.Execute();
+                    Assert(botG.CPH.SentMessages[0].Contains("AI-Chat v"), "role=3 Moderator should be allowed to run !ai stats");
+
+                    botG.CPH.SentMessages.Clear();
+                    botG.CPH.Args["rawInput"] = "";
+                    botG.CheckUpdateManual();
+                    Assert(botG.CPH.SentMessages[0].Contains("❌"), "role=3 Moderator must be denied !aiUpdate");
                 });
             }
         }
