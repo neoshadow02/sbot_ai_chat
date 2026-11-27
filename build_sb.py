@@ -267,9 +267,10 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
                 children=[
                     make_set_arg("cfg:provider", "aiChatProvider", "gemini", 0),
                     make_set_arg("cfg:model", "aiChatModel", "gemini-3.5-flash-lite", 1),
-                    make_set_arg("cfg:apiUrl", "aiChatApiUrl", "", 2),
-                    make_set_arg("cfg:apiKey", "aiChatApiKey", "", 3),
-                    make_set_arg("cfg:allowLocalHttp", "aiChatAllowInsecureLocalHttp", "false", 4),
+                    make_set_arg("cfg:fallbackModel", "aiChatFallbackModel", "gemma-4-26b-a4b-it", 2),
+                    make_set_arg("cfg:apiUrl", "aiChatApiUrl", "", 3),
+                    make_set_arg("cfg:apiKey", "aiChatApiKey", "", 4),
+                    make_set_arg("cfg:allowLocalHttp", "aiChatAllowInsecureLocalHttp", "false", 5),
                 ],
             ),
             make_group(
@@ -429,7 +430,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
             ],
         )
 
-    # Action: Main !ai Command
+    # Action: Main !ai Command (concurrent=True so spam hits _requestInFlight immediately without queueing up)
     ai_cmd_action = make_action(
         "action:cmd_ai",
         "AI Chat - Command (!ai)",
@@ -438,6 +439,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
             make_load_settings_group("cmd_ai"),
             make_execute_csharp_method("cmd_ai:exec", core_csharp_id, "Execute", index=1),
         ],
+        concurrent=True,
     )
 
     # Action: Manual Update Check (!aiUpdate)

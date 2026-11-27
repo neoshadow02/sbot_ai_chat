@@ -658,6 +658,60 @@ public class Program
                     bot.DownloadUpdate();
                     Assert(bot.CPH.SentMessages[0].Contains("❌"), "Corrupt .sb payload must be rejected");
                 });
+
+                RunTest("10. Automatic Fallback Model on HTTP 503 (high demand) and HTTP 429, skipped on HTTP 401", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req =>
+                    {
+                        if (req.Path.Contains("gemma-4-26b-a4b-it"))
+                            return Tuple.Create(503, "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand.\",\"status\":\"UNAVAILABLE\"}}");
+                        if (req.Path.Contains("gemini-3.5-flash-lite"))
+                            return Tuple.Create(200, "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Fallback Antwort OK!\"}]}}],\"usageMetadata\":{\"promptTokenCount\":14,\"candidatesTokenCount\":6}}");
+                        return Tuple.Create(404, "{}");
+                    };
+
+                    string dir = Path.Combine(tempRoot, "t10");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.FakeEnvVars["SBOT_AI_CHAT_API_KEY"] = "FALLBACK_KEY_123";
+                    bot.CPH.Args["aiChatProvider"] = "gemini";
+                    bot.CPH.Args["aiChatModel"] = "gemma-4-26b-a4b-it";
+                    bot.CPH.Args["aiChatFallbackModel"] = "gemini-3.5-flash-lite";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1beta/models/{model}:generateContent";
+                    bot.CPH.Args["aiChatGlobalCooldownSeconds"] = "0";
+                    bot.CPH.Args["aiChatUserCooldownSeconds"] = "0";
+                    bot.CPH.Args["user"] = "Gina";
+                    bot.CPH.Args["userId"] = "u10";
+                    bot.CPH.Args["rawInput"] = "Test 503 Fallback";
+
+                    bot.Execute();
+                    Assert(server.Requests.Count == 2, "Expected 2 requests (primary 503 + fallback 200), got " + server.Requests.Count);
+                    Assert(server.Requests[0].Path.Contains("gemma-4-26b-a4b-it"), "First request should hit primary model");
+                    Assert(server.Requests[1].Path.Contains("gemini-3.5-flash-lite"), "Second request should hit fallback model");
+                    Assert(bot.CPH.SentMessages[0] == "@Gina Fallback Antwort OK!", "Expected fallback reply in chat");
+                    Assert(bot.CPH.Args["aiModel"].ToString() == "gemini-3.5-flash-lite", "aiModel arg should reflect fallback model");
+
+                    // Also verify HTTP 429 triggers fallback
+                    server.Requests.Clear();
+                    bot.CPH.SentMessages.Clear();
+                    server.Handler = req =>
+                    {
+                        if (req.Path.Contains("gemma-4-26b-a4b-it"))
+                            return Tuple.Create(429, "{\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}}");
+                        return Tuple.Create(200, "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"429 Fallback OK!\"}]}}]}");
+                    };
+                    bot.Execute();
+                    Assert(server.Requests.Count == 2, "Expected 2 requests on HTTP 429 fallback");
+                    Assert(bot.CPH.SentMessages[0] == "@Gina 429 Fallback OK!", "Expected 429 fallback reply");
+
+                    // HTTP 401 (bad API key) must NOT trigger fallback
+                    server.Requests.Clear();
+                    bot.CPH.SentMessages.Clear();
+                    server.Handler = req => Tuple.Create(401, "{\"error\":{\"code\":401,\"message\":\"Unauthorized\"}}");
+                    bot.Execute();
+                    Assert(server.Requests.Count == 1, "HTTP 401 must NOT trigger fallback model");
+                });
             }
         }
         finally

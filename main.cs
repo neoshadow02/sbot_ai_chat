@@ -83,6 +83,7 @@ public class CPHInline
     private const string VarLanguage = GlobalPrefix + "aiChatLanguage";
     private const string VarProvider = GlobalPrefix + "aiChatProvider";
     private const string VarModel = GlobalPrefix + "aiChatModel";
+    private const string VarFallbackModel = GlobalPrefix + "aiChatFallbackModel";
     private const string VarApiUrl = GlobalPrefix + "aiChatApiUrl";
     private const string VarAllowInsecureLocalHttp = GlobalPrefix + "aiChatAllowInsecureLocalHttp";
     private const string VarSystemPrompt = GlobalPrefix + "aiChatSystemPrompt";
@@ -169,6 +170,7 @@ public class CPHInline
     {
         public string Provider;
         public string Model;
+        public string FallbackModel;
         public string ApiUrl;
         public bool AllowInsecureLocalHttp;
         public string SystemPrompt;
@@ -207,6 +209,7 @@ public class CPHInline
     {
         public bool Success;
         public bool RateLimited;
+        public bool ServiceUnavailable;
         public bool EmptyResponse;
         public string Text;
         public int InputTokens;
@@ -372,23 +375,43 @@ public class CPHInline
             }
 
             // Perform HTTP AI call OUTSIDE StateLock
+            string effectiveModel = cfg.Model;
             AiCallResult result = InvokeAiProvider(cfg, endpointUrl, apiKey, userName, prompt, historySnapshot);
+
+            // Automatic fallback model on transient overload (503/502/504/529) or rate-limit/quota (429)
+            if (!result.Success &&
+                (result.RateLimited || result.ServiceUnavailable) &&
+                !string.IsNullOrWhiteSpace(cfg.FallbackModel) &&
+                !string.Equals(cfg.FallbackModel, cfg.Model, StringComparison.OrdinalIgnoreCase))
+            {
+                AiConfig fallbackCfg = CloneConfigWithModel(cfg, cfg.FallbackModel);
+                if (TryResolveEndpointUrl(fallbackCfg, out string fallbackUrl, out string fallbackUrlError))
+                {
+                    CPH.LogWarn($"{LogTag} Primary model '{cfg.Model}' unavailable/rate-limited ({SanitizeLogText(RedactSecret(result.ErrorDetail, apiKey))}); falling back to '{fallbackCfg.Model}'.");
+                    effectiveModel = fallbackCfg.Model;
+                    result = InvokeAiProvider(fallbackCfg, fallbackUrl, apiKey, userName, prompt, historySnapshot);
+                }
+                else
+                {
+                    CPH.LogWarn($"{LogTag} Fallback model '{cfg.FallbackModel}' skipped due to invalid endpoint: {SanitizeLogText(fallbackUrlError)}");
+                }
+            }
 
             if (!result.Success)
             {
                 if (result.RateLimited)
                 {
-                    CPH.LogWarn($"{LogTag} AI provider '{cfg.Provider}' returned rate limit / quota error: {SanitizeLogText(RedactSecret(result.ErrorDetail, apiKey))}");
+                    CPH.LogWarn($"{LogTag} AI provider '{cfg.Provider}' returned rate limit / quota error ({effectiveModel}): {SanitizeLogText(RedactSecret(result.ErrorDetail, apiKey))}");
                     SafeSendMessage(Msg("aiChatMsgRateLimited", lang).Replace("%user%", SanitizeUserName(userName)));
                 }
                 else if (result.EmptyResponse)
                 {
-                    CPH.LogWarn($"{LogTag} AI provider '{cfg.Provider}' returned an empty or filtered response.");
+                    CPH.LogWarn($"{LogTag} AI provider '{cfg.Provider}' ({effectiveModel}) returned an empty or filtered response.");
                     SafeSendMessage(Msg("aiChatMsgEmptyResponse", lang).Replace("%user%", SanitizeUserName(userName)));
                 }
                 else
                 {
-                    CPH.LogError($"{LogTag} AI call failed ({cfg.Provider}/{cfg.Model}): {SanitizeLogText(RedactSecret(result.ErrorDetail, apiKey))}");
+                    CPH.LogError($"{LogTag} AI call failed ({cfg.Provider}/{effectiveModel}): {SanitizeLogText(RedactSecret(result.ErrorDetail, apiKey))}");
                     SafeSendMessage(Msg("aiChatMsgApiError", lang).Replace("%user%", SanitizeUserName(userName)));
                 }
                 return true;
@@ -415,13 +438,13 @@ public class CPHInline
             CPH.SetArgument("aiPrompt", prompt);
             CPH.SetArgument("aiResponse", cleanReply);
             CPH.SetArgument("aiProvider", cfg.Provider);
-            CPH.SetArgument("aiModel", cfg.Model);
+            CPH.SetArgument("aiModel", effectiveModel);
             CPH.SetArgument("aiInputTokens", result.InputTokens);
             CPH.SetArgument("aiOutputTokens", result.OutputTokens);
 
             // Send formatted response to chat (split safely if configured for up to 2 messages)
             SendAiReplyToChat(cleanReply, userName, cfg.MentionUser, cfg.MaxChatMessages);
-            CPH.LogInfo($"{LogTag} Responded to '{SanitizeLogText(userName)}' via {cfg.Provider}/{cfg.Model} (in:{result.InputTokens}, out:{result.OutputTokens}).");
+            CPH.LogInfo($"{LogTag} Responded to '{SanitizeLogText(userName)}' via {cfg.Provider}/{effectiveModel} (in:{result.InputTokens}, out:{result.OutputTokens}).");
         }
         catch (Exception ex)
         {
@@ -1133,10 +1156,16 @@ public class CPHInline
                            (bodySnippet.IndexOf("rate_limit", StringComparison.OrdinalIgnoreCase) >= 0) ||
                            (bodySnippet.IndexOf("insufficient_quota", StringComparison.OrdinalIgnoreCase) >= 0);
 
+        bool isServiceUnavailable = http.StatusCode == 503 || http.StatusCode == 502 || http.StatusCode == 504 || http.StatusCode == 529 ||
+                                    (bodySnippet.IndexOf("UNAVAILABLE", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                    (bodySnippet.IndexOf("high demand", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                    (bodySnippet.IndexOf("overloaded", StringComparison.OrdinalIgnoreCase) >= 0);
+
         return new AiCallResult
         {
             Success = false,
             RateLimited = isRateLimit,
+            ServiceUnavailable = isServiceUnavailable,
             ErrorDetail = detail
         };
     }
@@ -1331,6 +1360,7 @@ public class CPHInline
         {
             Provider = provider,
             Model = model.Trim(),
+            FallbackModel = GetConfigString("aiChatFallbackModel", VarFallbackModel, "").Trim(),
             ApiUrl = GetConfigString("aiChatApiUrl", VarApiUrl, "").Trim(),
             AllowInsecureLocalHttp = IsConfigBoolTrue("aiChatAllowInsecureLocalHttp", VarAllowInsecureLocalHttp, false),
             SystemPrompt = GetConfigString("aiChatSystemPrompt", VarSystemPrompt, DefaultSystemPrompt),
@@ -1350,6 +1380,35 @@ public class CPHInline
             ModBypassCooldown = IsConfigBoolTrue("aiChatModBypassCooldown", VarModBypassCooldown, true),
             MaxDailyRequests = maxDaily,
             MaxPromptLength = maxPrompt
+        };
+    }
+
+    private AiConfig CloneConfigWithModel(AiConfig source, string overrideModel)
+    {
+        return new AiConfig
+        {
+            Provider = source.Provider,
+            Model = overrideModel != null ? overrideModel.Trim() : source.Model,
+            FallbackModel = "",
+            ApiUrl = source.ApiUrl,
+            AllowInsecureLocalHttp = source.AllowInsecureLocalHttp,
+            SystemPrompt = source.SystemPrompt,
+            Temperature = source.Temperature,
+            MaxOutputTokens = source.MaxOutputTokens,
+            GeminiThinkingBudget = source.GeminiThinkingBudget,
+            MemoryMode = source.MemoryMode,
+            MemoryTurns = source.MemoryTurns,
+            MentionUser = source.MentionUser,
+            StripMarkdown = source.StripMarkdown,
+            MaxChatMessages = source.MaxChatMessages,
+            TimeoutSeconds = source.TimeoutSeconds,
+            ConfigEnabled = source.ConfigEnabled,
+            AllowedRoles = source.AllowedRoles,
+            GlobalCooldownSeconds = source.GlobalCooldownSeconds,
+            UserCooldownSeconds = source.UserCooldownSeconds,
+            ModBypassCooldown = source.ModBypassCooldown,
+            MaxDailyRequests = source.MaxDailyRequests,
+            MaxPromptLength = source.MaxPromptLength
         };
     }
 
@@ -1474,6 +1533,7 @@ public class CPHInline
     {
         SyncSingleArg("aiChatProvider", VarProvider);
         SyncSingleArg("aiChatModel", VarModel);
+        SyncSingleArg("aiChatFallbackModel", VarFallbackModel);
         SyncSingleArg("aiChatApiUrl", VarApiUrl);
         SyncSingleArg("aiChatAllowInsecureLocalHttp", VarAllowInsecureLocalHttp);
         SyncSingleArg("aiChatSystemPrompt", VarSystemPrompt);
