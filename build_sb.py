@@ -401,7 +401,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
                             make_set_arg("lang:msg_upd_avail", "aiChatMsgUpdateAvailable", "🔔 AI-Chat-Update verfügbar! Aktuell: v%currentVersion% → Neu: v%latestVersion% | %url%", 0),
                             make_set_arg("lang:msg_upd_ok", "aiChatMsgUpdateUpToDate", "✅ AI-Chat ist auf dem neuesten Stand (v%currentVersion%).", 1),
                             make_set_arg("lang:msg_upd_fail", "aiChatMsgUpdateCheckFailed", "⚠️ Update-Prüfung fehlgeschlagen (aktuell: v%currentVersion%). Details im Streamer.bot-Log.", 2),
-                            make_set_arg("lang:msg_upd_denied", "aiChatMsgUpdateDenied", "❌ %user%, du hast keine Berechtigung, den Update-Check auszuführen! (Nur Moderatoren/Broadcaster)", 3),
+                            make_set_arg("lang:msg_upd_denied", "aiChatMsgUpdateDenied", "❌ %user%, nur der Broadcaster darf den Update-Check ausführen!", 3),
                             make_set_arg("lang:msg_dl_ok", "aiChatMsgUpdateDownloadSuccess", "📦 Update v%latestVersion% gespeichert (%filePath%) & in die Zwischenablage kopiert! In Streamer.bot: Import → Strg+V → Import.", 4),
                             make_set_arg("lang:msg_dl_file", "aiChatMsgUpdateDownloadFileOnly", "📦 Update v%latestVersion% gespeichert unter: %filePath% (Inhalt kopieren → Streamer.bot → Import).", 5),
                             make_set_arg("lang:msg_dl_fail", "aiChatMsgUpdateDownloadFailed", "❌ Download von Update v%latestVersion% fehlgeschlagen. Details im Streamer.bot-Log.", 6),

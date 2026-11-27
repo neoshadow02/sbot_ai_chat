@@ -613,21 +613,25 @@ public class Program
                     bot.CheckUpdateManual();
                     Assert(bot.CPH.SentMessages[0].Contains("❌"), "Viewer must be denied update check");
 
-                    // Mod allowed update check -> notifies v2.0.0 available
+                    // Moderator ALSO denied update check & download (Broadcaster only!)
                     bot.CPH.SentMessages.Clear();
                     bot.CPH.Args["isModerator"] = true;
                     bot.CheckUpdateManual();
-                    Assert(bot.CPH.SentMessages[0].Contains("v2.0.0"), "Expected v2.0.0 available notification");
+                    Assert(bot.CPH.SentMessages[0].Contains("❌"), "Moderator must be denied update check");
 
-                    // Mod denied DownloadUpdate (Broadcaster only)
                     bot.CPH.SentMessages.Clear();
                     bot.DownloadUpdate();
                     Assert(bot.CPH.SentMessages[0].Contains("Broadcaster"), "Mod must be denied DownloadUpdate");
 
+                    // Broadcaster allowed update check -> notifies v2.0.0 available
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["isBroadcaster"] = true;
+                    bot.CheckUpdateManual();
+                    Assert(bot.CPH.SentMessages[0].Contains("v2.0.0"), "Expected v2.0.0 available notification for Broadcaster");
+
                     // Broadcaster downloads Safe Core-Update (update.sb)
                     bot.CPH.SentMessages.Clear();
                     bot.DownloadedUrls.Clear();
-                    bot.CPH.Args["isBroadcaster"] = true;
                     bot.CPH.Args["rawInput"] = "";
                     bot.DownloadUpdate();
                     Assert(bot.DownloadedUrls.Count == 1 && bot.DownloadedUrls[0].EndsWith("/update.sb"), "Default download should fetch update.sb");

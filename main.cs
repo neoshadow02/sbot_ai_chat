@@ -503,7 +503,7 @@ public class CPHInline
                 return true;
             }
 
-            if (!HasAdminPermission(out string userName))
+            if (!HasBroadcasterPermission(out string userName))
             {
                 SafeSendMessage(Msg("aiChatMsgUpdateDenied", lang).Replace("%user%", SanitizeUserName(userName)));
                 return true;
@@ -640,9 +640,9 @@ public class CPHInline
 
             if (first == "version" || first == "update")
             {
-                if (!HasAdminPermission(out string adminUser))
+                if (!HasBroadcasterPermission(out string bcUser))
                 {
-                    SafeSendMessage(Msg("aiChatMsgUpdateDenied", lang).Replace("%user%", SanitizeUserName(adminUser)));
+                    SafeSendMessage(Msg("aiChatMsgUpdateDenied", lang).Replace("%user%", SanitizeUserName(bcUser)));
                     return true;
                 }
                 if (IsManualUpdateRateLimited())
@@ -2819,7 +2819,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 AI-Chat-Update verfügbar! Aktuell: v%currentVersion% → Neu: v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI-Chat ist auf dem neuesten Stand (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Update-Prüfung fehlgeschlagen (aktuell: v%currentVersion%). Details im Streamer.bot-Log.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, du hast keine Berechtigung, den Update-Check auszuführen! (Nur Moderatoren/Broadcaster)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, nur der Broadcaster darf den Update-Check ausführen!";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 Update v%latestVersion% gespeichert (%filePath%) & in die Zwischenablage kopiert! In Streamer.bot: Import → Strg+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 Update v%latestVersion% gespeichert unter: %filePath% (Inhalt kopieren → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ Download von Update v%latestVersion% fehlgeschlagen. Details im Streamer.bot-Log.";
@@ -2853,7 +2853,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 AI Chat update available! Current: v%currentVersion% → Latest: v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI Chat is up to date (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Update check failed (current: v%currentVersion%). Check Streamer.bot logs for details.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, you don't have permission to run the update check! (Moderators/Broadcaster only)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, only the broadcaster can run the update check!";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 Update v%latestVersion% saved (%filePath%) & copied to clipboard! In Streamer.bot: Import → Ctrl+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 Update v%latestVersion% saved to: %filePath% (copy contents → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ Failed to download update v%latestVersion%. Check Streamer.bot logs for details.";
@@ -2887,7 +2887,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 ¡Actualización de AI Chat disponible! Actual: v%currentVersion% → Nueva: v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI Chat está actualizado (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Error al comprobar actualizaciones (actual: v%currentVersion%). Revisa el registro de Streamer.bot.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, no tienes permiso para comprobar actualizaciones. (Solo Moderadores/Broadcaster)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, ¡solo el broadcaster puede comprobar actualizaciones!";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 ¡Actualización v%latestVersion% guardada (%filePath%) y copiada al portapapeles! En Streamer.bot: Import → Ctrl+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 Actualización v%latestVersion% guardada en: %filePath% (copia el contenido → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ Error al descargar la actualización v%latestVersion%. Revisa el registro de Streamer.bot.";
@@ -2921,7 +2921,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 Mise à jour AI Chat disponible ! Actuelle : v%currentVersion% → Nouvelle : v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI Chat est à jour (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Échec de la vérification de mise à jour (actuelle : v%currentVersion%). Voir les logs Streamer.bot.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, vous n'avez pas la permission de vérifier les mises à jour ! (Modérateurs/Broadcaster uniquement)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, seul le broadcaster peut vérifier les mises à jour !";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 Mise à jour v%latestVersion% enregistrée (%filePath%) et copiée dans le presse-papiers ! Streamer.bot : Import → Ctrl+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 Mise à jour v%latestVersion% enregistrée dans : %filePath% (copiez le contenu → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ Échec du téléchargement de la mise à jour v%latestVersion%. Voir les logs Streamer.bot.";
@@ -2955,7 +2955,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 Atualização de AI Chat disponível! Atual: v%currentVersion% → Nova: v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI Chat está atualizado (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Falha ao verificar atualizações (atual: v%currentVersion%). Veja os logs do Streamer.bot.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, você não tem permissão para verificar atualizações! (Apenas Moderadores/Broadcaster)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, apenas o broadcaster pode verificar atualizações!";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 Atualização v%latestVersion% salva (%filePath%) e copiada para a área de transferência! Streamer.bot: Import → Ctrl+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 Atualização v%latestVersion% salva em: %filePath% (copie o conteúdo → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ Falha ao baixar a atualização v%latestVersion%. Veja os logs do Streamer.bot.";
@@ -2989,7 +2989,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 AI Chat güncellemesi mevcut! Mevcut: v%currentVersion% → Yeni: v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI Chat güncel (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Güncelleme kontrolü başarısız (mevcut: v%currentVersion%). Streamer.bot loglarını kontrol edin.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, güncelleme kontrolü yapma yetkiniz yok! (Sadece Moderatörler/Yayıncı)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, güncelleme kontrolünü sadece yayıncı yapabilir!";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 v%latestVersion% güncellemesi kaydedildi (%filePath%) ve panoya kopyalandı! Streamer.bot: Import → Ctrl+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 v%latestVersion% güncellemesi şuraya kaydedildi: %filePath% (içeriği kopyala → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ v%latestVersion% güncellemesi indirilemedi. Streamer.bot loglarını kontrol edin.";
@@ -3023,7 +3023,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 AI Chat-update beschikbaar! Huidig: v%currentVersion% → Nieuw: v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI Chat is up-to-date (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Update-controle mislukt (huidig: v%currentVersion%). Controleer de Streamer.bot-logs.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, je hebt geen rechten om op updates te controleren! (Alleen Moderators/Broadcaster)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, alleen de broadcaster mag op updates controleren!";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 Update v%latestVersion% opgeslagen (%filePath%) & naar klembord gekopieerd! Streamer.bot: Import → Ctrl+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 Update v%latestVersion% opgeslagen in: %filePath% (kopieer inhoud → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ Downloaden van update v%latestVersion% mislukt. Controleer de Streamer.bot-logs.";
@@ -3057,7 +3057,7 @@ public class CPHInline
             case "aiChatMsgUpdateAvailable": return "🔔 Dostępna aktualizacja AI Chat! Obecna: v%currentVersion% → Nowa: v%latestVersion% | %url%";
             case "aiChatMsgUpdateUpToDate": return "✅ AI Chat jest aktualny (v%currentVersion%).";
             case "aiChatMsgUpdateCheckFailed": return "⚠️ Sprawdzanie aktualizacji nie powiodło się (obecna: v%currentVersion%). Sprawdź logi Streamer.bot.";
-            case "aiChatMsgUpdateDenied": return "❌ %user%, nie masz uprawnień do sprawdzania aktualizacji! (Tylko Moderatorzy/Streamer)";
+            case "aiChatMsgUpdateDenied": return "❌ %user%, tylko streamer może sprawdzać aktualizacje!";
             case "aiChatMsgUpdateDownloadSuccess": return "📦 Aktualizacja v%latestVersion% zapisana (%filePath%) i skopiowana do schowka! Streamer.bot: Import → Ctrl+V → Import.";
             case "aiChatMsgUpdateDownloadFileOnly": return "📦 Aktualizacja v%latestVersion% zapisana w: %filePath% (skopiuj zawartość → Streamer.bot → Import).";
             case "aiChatMsgUpdateDownloadFailed": return "❌ Pobieranie aktualizacji v%latestVersion% nie powiodło się. Sprawdź logi Streamer.bot.";
