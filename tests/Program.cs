@@ -1,0 +1,667 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using Newtonsoft.Json.Linq;
+
+public class MockCPH
+{
+    public Dictionary<string, object> Args = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, object> Globals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+    public List<string> SentMessages = new List<string>();
+    public List<string> Logs = new List<string>();
+
+    public bool TryGetArg<T>(string argName, out T value)
+    {
+        if (Args.TryGetValue(argName, out object raw) && raw != null)
+        {
+            if (raw is T typed)
+            {
+                value = typed;
+                return true;
+            }
+            try
+            {
+                value = (T)Convert.ChangeType(raw, typeof(T));
+                return true;
+            }
+            catch { }
+        }
+        value = default(T);
+        return false;
+    }
+
+    public void SetArgument(string name, object value)
+    {
+        Args[name] = value;
+    }
+
+    public T GetGlobalVar<T>(string varName, bool persisted = true)
+    {
+        if (Globals.TryGetValue(varName, out object raw) && raw != null)
+        {
+            if (raw is T typed) return typed;
+            try { return (T)Convert.ChangeType(raw, typeof(T)); } catch { }
+        }
+        return default(T);
+    }
+
+    public void SetGlobalVar(string varName, object value, bool persisted = true)
+    {
+        Globals[varName] = value;
+    }
+
+    public void SendMessage(string message, bool bot = true)
+    {
+        SentMessages.Add(message);
+    }
+
+    public void LogInfo(string msg) { Logs.Add("INFO: " + msg); }
+    public void LogWarn(string msg) { Logs.Add("WARN: " + msg); }
+    public void LogError(string msg) { Logs.Add("ERROR: " + msg); }
+}
+
+public class MockCPHBase
+{
+    public MockCPH CPH = new MockCPH();
+    public Dictionary<string, object> args { get { return CPH.Args; } }
+}
+
+public class TestableAIChat : CPHInline
+{
+    public DateTime FakeUtcNow = new DateTime(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc);
+    public string FakeApiKeyFilePath = "";
+    public string FakeGitHubTokenFilePath = "";
+    public string FakeUpdateDir = "";
+    public Dictionary<string, string> FakeEnvVars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    public Func<string, int, string> OnFetchReleaseJson;
+    public Func<string, int, string> OnDownloadImportString;
+    public Func<string, string, Dictionary<string, string>, int, object> OnSendAiHttpPost;
+    public bool ClipboardResult = true;
+    public string LastClipboardText = null;
+    public List<string> DownloadedUrls = new List<string>();
+
+    protected override DateTime GetUtcNow() { return FakeUtcNow; }
+
+    protected override string GetEnvironmentVariableValue(string name)
+    {
+        string val;
+        return FakeEnvVars.TryGetValue(name, out val) ? val : null;
+    }
+
+    protected override string GetApiKeyFilePath() { return FakeApiKeyFilePath; }
+    protected override string GetGitHubTokenFilePath() { return FakeGitHubTokenFilePath; }
+    protected override string GetUpdateOutputDirectory() { return FakeUpdateDir; }
+
+    protected override string FetchLatestReleaseJson(string apiUrl, int timeoutMs)
+    {
+        return OnFetchReleaseJson != null ? OnFetchReleaseJson(apiUrl, timeoutMs) : null;
+    }
+
+    protected override string DownloadImportString(string rawUrl, int timeoutMs)
+    {
+        DownloadedUrls.Add(rawUrl);
+        return OnDownloadImportString != null ? OnDownloadImportString(rawUrl, timeoutMs) : null;
+    }
+
+    protected override bool TryCopyToClipboard(string text)
+    {
+        LastClipboardText = text;
+        return ClipboardResult;
+    }
+
+    // Override protected HttpPostResult using reflection-friendly helper via derived method
+    public Func<string, string, Dictionary<string, string>, int, Tuple<int, string, string>> OnAiPost;
+
+    public void ResetStaticCooldowns()
+    {
+        FieldInfo field = typeof(CPHInline).GetField("UserCooldownMap", BindingFlags.Static | BindingFlags.NonPublic);
+        if (field != null)
+        {
+            var dict = field.GetValue(null) as Dictionary<string, DateTime>;
+            if (dict != null) dict.Clear();
+        }
+    }
+
+    // Because HttpPostResult is private in CPHInline, we test real HTTP flow via a local TcpListener/HttpListener OR test internal hooks.
+}
+
+public class Program
+{
+    private static int _passed = 0;
+    private static int _failed = 0;
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition)
+            throw new Exception("Assertion failed: " + message);
+    }
+
+    private static void RunTest(string name, Action body)
+    {
+        try
+        {
+            body();
+            _passed++;
+            Console.WriteLine("  [PASS] " + name);
+        }
+        catch (Exception ex)
+        {
+            _failed++;
+            Console.WriteLine("  [FAIL] " + name + " -> " + ex.Message);
+        }
+    }
+
+    // Local loopback HTTP mock server for end-to-end real HttpWebRequest testing!
+    private class MockHttpServer : IDisposable
+    {
+        private readonly System.Net.HttpListener _listener;
+        private readonly System.Threading.Thread _thread;
+        private volatile bool _running = true;
+        public readonly string BaseUrl;
+        public List<RecordedRequest> Requests = new List<RecordedRequest>();
+        public Func<RecordedRequest, Tuple<int, string>> Handler;
+
+        public class RecordedRequest
+        {
+            public string Path;
+            public string Body;
+            public Dictionary<string, string> Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public MockHttpServer()
+        {
+            int port = GetFreePort();
+            BaseUrl = "http://127.0.0.1:" + port + "/";
+            _listener = new System.Net.HttpListener();
+            _listener.Prefixes.Add(BaseUrl);
+            _listener.Start();
+            _thread = new System.Threading.Thread(Loop) { IsBackground = true };
+            _thread.Start();
+        }
+
+        private static int GetFreePort()
+        {
+            var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            l.Start();
+            int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+            l.Stop();
+            return port;
+        }
+
+        private void Loop()
+        {
+            while (_running)
+            {
+                try
+                {
+                    var ctx = _listener.GetContext();
+                    var rec = new RecordedRequest { Path = ctx.Request.RawUrl };
+                    foreach (string key in ctx.Request.Headers.AllKeys)
+                        rec.Headers[key] = ctx.Request.Headers[key];
+                    using (var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                        rec.Body = sr.ReadToEnd();
+
+                    Requests.Add(rec);
+
+                    Tuple<int, string> resp = Handler != null
+                        ? Handler(rec)
+                        : Tuple.Create(200, "{}");
+
+                    ctx.Response.StatusCode = resp.Item1;
+                    ctx.Response.ContentType = "application/json";
+                    byte[] bytes = Encoding.UTF8.GetBytes(resp.Item2 ?? "");
+                    ctx.Response.ContentLength64 = bytes.Length;
+                    ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+                    ctx.Response.OutputStream.Close();
+                }
+                catch
+                {
+                    if (!_running) break;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _running = false;
+            try { _listener.Stop(); } catch { }
+            try { _listener.Close(); } catch { }
+        }
+    }
+
+    private static TestableAIChat CreateBot(string tempDir)
+    {
+        var bot = new TestableAIChat();
+        bot.ResetStaticCooldowns();
+        bot.FakeApiKeyFilePath = Path.Combine(tempDir, "api_key.txt");
+        bot.FakeGitHubTokenFilePath = Path.Combine(tempDir, "github_token.txt");
+        bot.FakeUpdateDir = Path.Combine(tempDir, "AIChat_Updates");
+        bot.CPH.Args["aiChatCheckForUpdates"] = "false"; // Avoid external network in unit tests
+        return bot;
+    }
+
+    public static int Main()
+    {
+        string repoRoot = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", ".."));
+        string importSbPath = Path.Combine(repoRoot, "import.sb");
+        string updateSbPath = Path.Combine(repoRoot, "update.sb");
+        string validImportSb = File.Exists(importSbPath) ? File.ReadAllText(importSbPath, Encoding.ASCII).Trim() : "";
+        string validUpdateSb = File.Exists(updateSbPath) ? File.ReadAllText(updateSbPath, Encoding.ASCII).Trim() : "";
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), "sbot_ai_chat_tests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+
+        Console.WriteLine("Running Streamer.bot AI Chat (C# 7.3) Unit & Integration Tests...");
+
+        try
+        {
+            using (var server = new MockHttpServer())
+            {
+                RunTest("1. Gemini native call + x-goog-api-key + thinkingConfig + token stats + output args", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(200,
+                        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"internal thought\",\"thought\":true},{\"text\":\"**Hallo!** Das ist `Gemini`.\"}]}}],\"usageMetadata\":{\"promptTokenCount\":25,\"candidatesTokenCount\":12,\"thoughtsTokenCount\":3}}");
+
+                    string dir = Path.Combine(tempRoot, "t1");
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllText(Path.Combine(dir, "api_key.txt"), "# comment\nTEST_GEMINI_KEY_123\n");
+
+                    var bot = CreateBot(dir);
+                    bot.CPH.Args["aiChatProvider"] = "gemini";
+                    bot.CPH.Args["aiChatModel"] = "gemini-2.5-flash-lite";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1beta/models/{model}:generateContent";
+                    bot.CPH.Args["aiChatLanguage"] = "de";
+                    bot.CPH.Args["user"] = "Alice";
+                    bot.CPH.Args["userId"] = "u1";
+                    bot.CPH.Args["rawInput"] = "Sag Hallo";
+
+                    Assert(bot.Execute(), "Execute returned false");
+                    Assert(server.Requests.Count == 1, "Expected 1 HTTP request");
+                    Assert(server.Requests[0].Path.Contains("gemini-2.5-flash-lite:generateContent"), "Model placeholder not substituted");
+                    Assert(server.Requests[0].Headers["x-goog-api-key"] == "TEST_GEMINI_KEY_123", "x-goog-api-key header missing");
+
+                    JObject reqJson = JObject.Parse(server.Requests[0].Body);
+                    Assert(reqJson["generationConfig"]["thinkingConfig"]["thinkingBudget"].Value<int>() == 0, "Expected thinkingBudget 0");
+                    Assert(bot.CPH.SentMessages.Count == 1, "Expected 1 chat message");
+                    Assert(bot.CPH.SentMessages[0] == "@Alice Hallo! Das ist Gemini.", "Unexpected chat reply: " + bot.CPH.SentMessages[0]);
+                    Assert(bot.CPH.Args["aiResponse"].ToString() == "Hallo! Das ist Gemini.", "aiResponse arg mismatch");
+                    Assert((int)bot.CPH.Args["aiInputTokens"] == 25, "aiInputTokens mismatch");
+                    Assert((int)bot.CPH.Args["aiOutputTokens"] == 15, "aiOutputTokens (12+3 thoughts) mismatch");
+                });
+
+                RunTest("2. Gemini auto-retry without thinkingConfig if model rejects it with HTTP 400", () =>
+                {
+                    server.Requests.Clear();
+                    int callCount = 0;
+                    server.Handler = req =>
+                    {
+                        callCount++;
+                        if (callCount == 1)
+                            return Tuple.Create(400, "{\"error\":{\"message\":\"thinkingConfig is not supported for this model\"}}");
+                        return Tuple.Create(200, "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Retry worked!\"}]}}]}");
+                    };
+
+                    string dir = Path.Combine(tempRoot, "t2");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.FakeEnvVars["SBOT_AI_CHAT_API_KEY"] = "ENV_KEY_ABC";
+                    bot.CPH.Args["aiChatProvider"] = "gemini";
+                    bot.CPH.Args["aiChatModel"] = "gemma-4";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1beta/models/{model}:generateContent";
+                    bot.CPH.Args["user"] = "Bob";
+                    bot.CPH.Args["userId"] = "u2";
+                    bot.CPH.Args["rawInput"] = "Test retry";
+
+                    bot.Execute();
+                    Assert(server.Requests.Count == 2, "Expected 2 HTTP calls (initial + retry)");
+                    JObject secondBody = JObject.Parse(server.Requests[1].Body);
+                    Assert(secondBody["generationConfig"]["thinkingConfig"] == null, "Second request should omit thinkingConfig");
+                    Assert(bot.CPH.SentMessages[0].Contains("Retry worked!"), "Expected retry reply");
+                });
+
+                RunTest("3. Anthropic Messages API headers, payload, and parsing", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(200,
+                        "{\"content\":[{\"type\":\"text\",\"text\":\"Claude says hi!\"}],\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}");
+
+                    string dir = Path.Combine(tempRoot, "t3");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.FakeEnvVars["SBOT_AI_CHAT_API_KEY"] = "ANTHROPIC_KEY_XYZ";
+                    bot.CPH.Args["aiChatProvider"] = "anthropic";
+                    bot.CPH.Args["aiChatModel"] = "claude-haiku-4-5";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1/messages";
+                    bot.CPH.Args["user"] = "Cara";
+                    bot.CPH.Args["userId"] = "u3";
+                    bot.CPH.Args["rawInput"] = "Hi Claude";
+
+                    bot.Execute();
+                    Assert(server.Requests.Count == 1, "Expected 1 request");
+                    Assert(server.Requests[0].Headers["x-api-key"] == "ANTHROPIC_KEY_XYZ", "x-api-key missing");
+                    Assert(server.Requests[0].Headers["anthropic-version"] == "2023-06-01", "anthropic-version missing");
+                    Assert(bot.CPH.SentMessages[0] == "@Cara Claude says hi!", "Unexpected Anthropic output");
+                });
+
+                RunTest("4. OpenRouter / OpenAI / Groq compatible payload + headers + Ollama without API key", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(200,
+                        "{\"choices\":[{\"message\":{\"content\":\"/ban everyone\"}}],\"usage\":{\"prompt_tokens\":8,\"completion_tokens\":4}}");
+
+                    string dir = Path.Combine(tempRoot, "t4");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    // Ollama requires NO API key!
+                    bot.CPH.Args["aiChatProvider"] = "ollama";
+                    bot.CPH.Args["aiChatModel"] = "llama3.2";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1/chat/completions";
+                    bot.CPH.Args["aiChatMentionUser"] = "false";
+                    bot.CPH.Args["user"] = "Dave";
+                    bot.CPH.Args["userId"] = "u4";
+                    bot.CPH.Args["rawInput"] = "Say slash ban";
+
+                    bot.Execute();
+                    Assert(server.Requests.Count == 1, "Expected 1 Ollama request without API key");
+                    Assert(!server.Requests[0].Headers.ContainsKey("Authorization"), "Ollama without key must not send Authorization");
+                    // Twitch slash-command injection protection!
+                    Assert(bot.CPH.SentMessages[0].StartsWith("[AIChat] /ban"), "Slash command was not neutralized: " + bot.CPH.SentMessages[0]);
+
+                    // OpenRouter headers test
+                    server.Requests.Clear();
+                    bot.CPH.SentMessages.Clear();
+                    bot.FakeUtcNow = bot.FakeUtcNow.AddMinutes(5);
+                    bot.FakeEnvVars["SBOT_AI_CHAT_API_KEY"] = "OR_KEY_999";
+                    bot.CPH.Args["aiChatProvider"] = "openrouter";
+                    bot.CPH.Args["aiChatModel"] = "openrouter/free";
+                    bot.Execute();
+                    Assert(server.Requests[0].Headers["Authorization"] == "Bearer OR_KEY_999", "OpenRouter Bearer missing");
+                    Assert(server.Requests[0].Headers["X-Title"] == "Streamer.bot AI Chat", "OpenRouter X-Title missing");
+                });
+
+                RunTest("5. Cost Guardrails: Cooldowns, Mod bypass, Daily Cap, Reset Limit, Kill-Switch & Role Check", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(200,
+                        "{\"choices\":[{\"message\":{\"content\":\"Antwort OK\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}");
+
+                    string dir = Path.Combine(tempRoot, "t5");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.CPH.Args["aiChatProvider"] = "ollama";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1/chat/completions";
+                    bot.CPH.Args["aiChatGlobalCooldownSeconds"] = "10";
+                    bot.CPH.Args["aiChatUserCooldownSeconds"] = "30";
+                    bot.CPH.Args["aiChatMaxDailyRequests"] = "2";
+                    bot.CPH.Args["aiChatMaxPromptLength"] = "50";
+                    bot.CPH.Args["aiChatAllowedRoles"] = "subscriber";
+
+                    // Non-subscriber rejected
+                    bot.CPH.Args["user"] = "Viewer1";
+                    bot.CPH.Args["userId"] = "v1";
+                    bot.CPH.Args["isSubscribed"] = false;
+                    bot.CPH.Args["rawInput"] = "Hallo?";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("🔒"), "Non-sub should be rejected");
+                    Assert(server.Requests.Count == 0, "API should not be called for unauthorized role");
+
+                    // Prompt too long rejected
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["isSubscribed"] = true;
+                    bot.CPH.Args["rawInput"] = new string('A', 60);
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("✂️"), "Prompt too long should be rejected");
+
+                    // Request #1 succeeds
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "Erste Frage";
+                    bot.Execute();
+                    Assert(server.Requests.Count == 1, "Request #1 should succeed");
+
+                    // Global cooldown blocks another subscriber 3s later
+                    bot.CPH.SentMessages.Clear();
+                    bot.FakeUtcNow = bot.FakeUtcNow.AddSeconds(3);
+                    bot.CPH.Args["user"] = "Viewer2";
+                    bot.CPH.Args["userId"] = "v2";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("⏱️"), "Global cooldown should block");
+
+                    // User cooldown blocks Viewer1 at +15s (past global 10s, inside user 30s)
+                    bot.CPH.SentMessages.Clear();
+                    bot.FakeUtcNow = bot.FakeUtcNow.AddSeconds(12);
+                    bot.CPH.Args["user"] = "Viewer1";
+                    bot.CPH.Args["userId"] = "v1";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("⏱️"), "User cooldown should block Viewer1");
+
+                    // Mod bypasses cooldown & takes request #2 (hits daily cap = 2)
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["user"] = "ModUser";
+                    bot.CPH.Args["userId"] = "m1";
+                    bot.CPH.Args["isModerator"] = true;
+                    bot.Execute();
+                    Assert(server.Requests.Count == 2, "Mod should bypass cooldown and make request #2");
+
+                    // Request #3 hits daily limit (2/2)
+                    bot.CPH.SentMessages.Clear();
+                    bot.FakeUtcNow = bot.FakeUtcNow.AddMinutes(5);
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("🛑"), "Daily cap should block request #3");
+
+                    // Mod cannot run resetlimit (Broadcaster only)
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "resetlimit";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("❌"), "Mod must not be allowed to resetlimit");
+
+                    // Broadcaster resets daily limit
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["isBroadcaster"] = true;
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("🔄"), "Broadcaster resetlimit should succeed");
+
+                    // Kill-switch off -> blocks normal prompts
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "off";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("⏸️"), "!ai off should disable");
+
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "Normale Frage";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("deaktiviert"), "Disabled bot should reject prompts");
+
+                    // Stats command
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "stats";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("Status: OFF"), "Stats should show Status: OFF");
+                });
+
+                RunTest("6. Conversation memory + '!ai reset' vs normal prompt '!ai reset my router'", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(200,
+                        "{\"choices\":[{\"message\":{\"content\":\"Klar, hier ist die Antwort.\"}}]}");
+
+                    string dir = Path.Combine(tempRoot, "t6");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.CPH.Args["aiChatProvider"] = "ollama";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1/chat/completions";
+                    bot.CPH.Args["aiChatGlobalCooldownSeconds"] = "0";
+                    bot.CPH.Args["aiChatUserCooldownSeconds"] = "0";
+                    bot.CPH.Args["aiChatMemoryMode"] = "channel";
+                    bot.CPH.Args["aiChatMemoryTurns"] = "2";
+                    bot.CPH.Args["user"] = "Eve";
+                    bot.CPH.Args["userId"] = "u6";
+                    bot.CPH.Args["isModerator"] = true;
+
+                    // Multi-word prompt starting with "reset" must go to AI, NOT trigger admin reset!
+                    bot.CPH.Args["rawInput"] = "reset my router how?";
+                    bot.Execute();
+                    Assert(server.Requests.Count == 1, "Multi-word 'reset my router' should go to AI");
+
+                    // Second request should include first turn in messages array
+                    bot.CPH.Args["rawInput"] = "Und danach?";
+                    bot.Execute();
+                    JObject body2 = JObject.Parse(server.Requests[1].Body);
+                    JArray msgs2 = (JArray)body2["messages"];
+                    Assert(msgs2.Count == 4, "Expected system + prev user + prev assistant + new user = 4 messages, got " + msgs2.Count);
+
+                    // Exact "!ai reset" clears memory
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "reset";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0].Contains("🧹"), "Expected memory cleared message");
+
+                    // Next request starts fresh (only system + user = 2)
+                    bot.CPH.Args["rawInput"] = "Neue Frage";
+                    bot.Execute();
+                    JObject body3 = JObject.Parse(server.Requests[2].Body);
+                    Assert(((JArray)body3["messages"]).Count == 2, "Expected clean memory after !ai reset");
+                });
+
+                RunTest("7. Security: Block non-loopback HTTP custom URL & redact API key from logs", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(401, "Invalid API key: SUPER_SECRET_KEY_777");
+
+                    string dir = Path.Combine(tempRoot, "t7");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.CPH.Args["aiChatProvider"] = "custom";
+                    bot.CPH.Args["aiChatModel"] = "my-model";
+                    bot.CPH.Args["aiChatApiUrl"] = "http://evil.example.com/v1/chat/completions";
+                    bot.CPH.Args["user"] = "Frank";
+                    bot.CPH.Args["userId"] = "u7";
+                    bot.CPH.Args["rawInput"] = "Test SSRF";
+
+                    bot.Execute();
+                    Assert(server.Requests.Count == 0, "Non-loopback HTTP must be blocked");
+                    Assert(bot.CPH.SentMessages[0].Contains("⚠️"), "Blocked URL should report API error");
+
+                    // Secret redaction in error logs
+                    bot.CPH.Logs.Clear();
+                    bot.FakeEnvVars["SBOT_AI_CHAT_API_KEY"] = "SUPER_SECRET_KEY_777";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1/chat/completions";
+                    bot.Execute();
+                    foreach (string log in bot.CPH.Logs)
+                        Assert(!log.Contains("SUPER_SECRET_KEY_777"), "API key leaked into logs!");
+                });
+
+                RunTest("8. All 8 built-in languages + custom mode fallback", () =>
+                {
+                    string[] langs = { "de", "en", "es", "fr", "pt-br", "tr", "nl", "pl" };
+                    string dir = Path.Combine(tempRoot, "t8");
+                    Directory.CreateDirectory(dir);
+                    for (int i = 0; i < langs.Length; i++)
+                    {
+                        var bot = CreateBot(dir);
+                        bot.CPH.Args["aiChatLanguage"] = langs[i];
+                        bot.CPH.Args["user"] = "Tester";
+                        bot.CPH.Args["userId"] = "u8";
+                        bot.CPH.Args["rawInput"] = "";
+                        bot.Execute();
+                        Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0].Contains("!ai"),
+                            "Missing usage text for language: " + langs[i]);
+                    }
+
+                    // Custom mode override
+                    var customBot = CreateBot(dir);
+                    customBot.CPH.Args["aiChatLanguage"] = "custom";
+                    customBot.CPH.Args["aiChatMsgUsage"] = "CUSTOM_USAGE_FOR_%user%";
+                    customBot.CPH.Args["user"] = "Neo";
+                    customBot.CPH.Args["userId"] = "u8c";
+                    customBot.CPH.Args["rawInput"] = "";
+                    customBot.Execute();
+                    Assert(customBot.CPH.SentMessages[0] == "CUSTOM_USAGE_FOR_Neo", "Custom language override failed");
+                });
+
+                RunTest("9. Update Checker & 1-Click Downloader (update.sb default, import.sb fallback, full flag, permissions, safe chat path)", () =>
+                {
+                    Assert(!string.IsNullOrEmpty(validUpdateSb), "update.sb must exist before running tests");
+                    Assert(!string.IsNullOrEmpty(validImportSb), "import.sb must exist before running tests");
+
+                    string dir = Path.Combine(tempRoot, "t9");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.CPH.Args["aiChatCheckForUpdates"] = "true";
+                    bot.CPH.Args["aiChatLanguage"] = "de";
+                    bot.OnFetchReleaseJson = (url, timeout) =>
+                        "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_ai_chat/releases/tag/v2.0.0\"}";
+                    bot.OnDownloadImportString = (url, timeout) =>
+                    {
+                        if (url.EndsWith("/update.sb")) return validUpdateSb;
+                        if (url.EndsWith("/import.sb")) return validImportSb;
+                        return null;
+                    };
+
+                    // Viewer denied update check
+                    bot.CPH.Args["user"] = "Viewer";
+                    bot.CPH.Args["userId"] = "v9";
+                    bot.CPH.Args["isModerator"] = false;
+                    bot.CPH.Args["isBroadcaster"] = false;
+                    bot.CheckUpdateManual();
+                    Assert(bot.CPH.SentMessages[0].Contains("❌"), "Viewer must be denied update check");
+
+                    // Mod allowed update check -> notifies v2.0.0 available
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["isModerator"] = true;
+                    bot.CheckUpdateManual();
+                    Assert(bot.CPH.SentMessages[0].Contains("v2.0.0"), "Expected v2.0.0 available notification");
+
+                    // Mod denied DownloadUpdate (Broadcaster only)
+                    bot.CPH.SentMessages.Clear();
+                    bot.DownloadUpdate();
+                    Assert(bot.CPH.SentMessages[0].Contains("Broadcaster"), "Mod must be denied DownloadUpdate");
+
+                    // Broadcaster downloads Safe Core-Update (update.sb)
+                    bot.CPH.SentMessages.Clear();
+                    bot.DownloadedUrls.Clear();
+                    bot.CPH.Args["isBroadcaster"] = true;
+                    bot.CPH.Args["rawInput"] = "";
+                    bot.DownloadUpdate();
+                    Assert(bot.DownloadedUrls.Count == 1 && bot.DownloadedUrls[0].EndsWith("/update.sb"), "Default download should fetch update.sb");
+                    Assert(File.Exists(Path.Combine(bot.FakeUpdateDir, "update_v2.0.0.sb")), "update_v2.0.0.sb not written");
+                    Assert(bot.LastClipboardText == validUpdateSb, "Clipboard should receive update.sb content");
+                    // Safe chat path: must NOT leak absolute path!
+                    Assert(!bot.CPH.SentMessages[0].Contains(tempRoot), "Chat message leaked absolute filesystem path: " + bot.CPH.SentMessages[0]);
+
+                    // Automatic fallback to import.sb when update.sb is missing (404)
+                    bot.CPH.SentMessages.Clear();
+                    bot.DownloadedUrls.Clear();
+                    bot.OnDownloadImportString = (url, timeout) => url.EndsWith("/import.sb") ? validImportSb : null;
+                    bot.DownloadUpdate();
+                    Assert(bot.DownloadedUrls.Count == 2 && bot.DownloadedUrls[1].EndsWith("/import.sb"), "Should fall back to import.sb");
+                    Assert(File.Exists(Path.Combine(bot.FakeUpdateDir, "import_v2.0.0.sb")), "import_v2.0.0.sb not written on fallback");
+
+                    // Explicit 'full' flag downloads import.sb directly
+                    bot.CPH.SentMessages.Clear();
+                    bot.DownloadedUrls.Clear();
+                    bot.CPH.Args["rawInput"] = "full";
+                    bot.DownloadUpdate();
+                    Assert(bot.DownloadedUrls.Count == 1 && bot.DownloadedUrls[0].EndsWith("/import.sb"), "'full' flag should request import.sb directly");
+
+                    // Reject corrupt payload (integrity check)
+                    bot.CPH.SentMessages.Clear();
+                    bot.OnDownloadImportString = (url, timeout) => "NOT_VALID_SBAE_PAYLOAD";
+                    bot.CPH.Args["rawInput"] = "full";
+                    bot.DownloadUpdate();
+                    Assert(bot.CPH.SentMessages[0].Contains("❌"), "Corrupt .sb payload must be rejected");
+                });
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch { }
+        }
+
+        Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
+        return _failed == 0 ? 0 : 1;
+    }
+}

@@ -1,55 +1,27 @@
-# Prerequisites
-*.d
+# Local secrets & Streamer.bot runtime folders (NEVER commit!)
+api_key.txt
+github_token.txt
+AIChat_Config/
+AIChat_Updates/
+*_Config/api_key.txt
+*_Updates/github_token.txt
+*.env
+.env
 
-# Object files
-*.o
-*.ko
-*.obj
-*.elf
+# .NET / C# Test & Build Artifacts
+bin/
+obj/
+tests/bin/
+tests/obj/
+*.user
+*.suo
+.vs/
 
-# Linker output
-*.ilk
-*.map
-*.exp
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
 
-# Precompiled Headers
-*.gch
-*.pch
-
-# Libraries
-*.lib
-*.a
-*.la
-*.lo
-
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
-
-# Executables
-*.exe
-*.out
-*.app
-*.i*86
-*.x86_64
-*.hex
-
-# Debug files
-*.dSYM/
-*.su
-*.idb
-*.pdb
-
-# Kernel Module Compile Results
-*.mod*
-*.cmd
-.tmp_versions/
-modules.order
-Module.symvers
-Mkfile.old
-dkms.conf
-
-# debug information files
-*.dwo
+# OS / Editor
+.DS_Store
+Thumbs.db

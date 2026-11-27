@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="$(IntermediateOutputPath)MainTestable.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(MSBuildToolsPath)\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <UsingTask TaskName="WrapMainCs" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <InputPath ParameterType="System.String" Required="true" />
+      <OutputPath ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var src = File.ReadAllText(InputPath, Encoding.UTF8);
+        var wrapped = src.Replace("public class CPHInline", "public class CPHInline : MockCPHBase");
+        Directory.CreateDirectory(Path.GetDirectoryName(OutputPath));
+        File.WriteAllText(OutputPath, wrapped, Encoding.UTF8);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="GenerateTestableMain" BeforeTargets="CoreCompile">
+    <WrapMainCs InputPath="$(MSBuildProjectDirectory)/../main.cs" OutputPath="$(MSBuildProjectDirectory)/$(IntermediateOutputPath)MainTestable.cs" />
+  </Target>
+</Project>
