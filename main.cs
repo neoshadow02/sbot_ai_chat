@@ -729,6 +729,12 @@ public class CPHInline
         return CallOpenAiCompatible(cfg, endpointUrl, apiKey, userName, prompt, history, timeoutMs);
     }
 
+    private bool SupportsLegacyThinkingBudget(string model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return false;
+        return model.Trim().StartsWith("gemini-2.5", StringComparison.OrdinalIgnoreCase);
+    }
+
     private AiCallResult CallGeminiNative(
         AiConfig cfg,
         string endpointUrl,
@@ -738,17 +744,18 @@ public class CPHInline
         List<ChatTurn> history,
         int timeoutMs)
     {
-        bool includeThinkingBudget = cfg.GeminiThinkingBudget >= 0;
+        // Gemini 3+ / 4+ deprecated thinkingBudget (sending thinkingBudget=0 causes HTTP 400 INVALID_ARGUMENT).
+        // gemini-3.5-flash-lite defaults to MINIMAL thinking automatically when thinkingConfig is omitted.
+        bool includeThinkingBudget = cfg.GeminiThinkingBudget >= 0 && SupportsLegacyThinkingBudget(cfg.Model);
         AiCallResult firstResult = ExecuteGeminiRequest(cfg, endpointUrl, apiKey, userName, prompt, history, timeoutMs, includeThinkingBudget);
 
-        // Resilience: If a Gemini model rejects thinkingConfig with HTTP 400, retry once without thinkingConfig
+        // Resilience: If a Gemini model rejects thinkingConfig with HTTP 400 (even with a generic INVALID_ARGUMENT), retry once without thinkingConfig
         if (!firstResult.Success &&
             includeThinkingBudget &&
             firstResult.ErrorDetail != null &&
-            firstResult.ErrorDetail.IndexOf("400", StringComparison.Ordinal) >= 0 &&
-            firstResult.ErrorDetail.IndexOf("thinking", StringComparison.OrdinalIgnoreCase) >= 0)
+            firstResult.ErrorDetail.IndexOf("HTTP 400", StringComparison.Ordinal) >= 0)
         {
-            CPH.LogWarn($"{LogTag} Model '{cfg.Model}' rejected thinkingConfig; retrying once without thinkingConfig.");
+            CPH.LogWarn($"{LogTag} Model '{cfg.Model}' returned HTTP 400 with thinkingConfig; retrying once without thinkingConfig.");
             return ExecuteGeminiRequest(cfg, endpointUrl, apiKey, userName, prompt, history, timeoutMs, false);
         }
 
@@ -1309,8 +1316,8 @@ public class CPHInline
             model = GetDefaultModelForProvider(provider);
 
         double temp = GetConfigDouble("aiChatTemperature", VarTemperature, 0.7, 0.0, 2.0);
-        int maxTokens = GetConfigInt("aiChatMaxOutputTokens", VarMaxOutputTokens, 180, 16, MaxOutputTokensHardCap);
-        int thinkingBudget = GetConfigInt("aiChatGeminiThinkingBudget", VarGeminiThinkingBudget, 0, -1, 24576);
+        int maxTokens = GetConfigInt("aiChatMaxOutputTokens", VarMaxOutputTokens, 250, 16, MaxOutputTokensHardCap);
+        int thinkingBudget = GetConfigInt("aiChatGeminiThinkingBudget", VarGeminiThinkingBudget, -1, -1, 24576);
         string memoryMode = NormalizeMemoryMode(GetConfigString("aiChatMemoryMode", VarMemoryMode, "channel"));
         int memoryTurns = GetConfigInt("aiChatMemoryTurns", VarMemoryTurns, 4, 0, MaxMemoryTurnsHardCap);
         int maxChatMessages = GetConfigInt("aiChatMaxChatMessages", VarMaxChatMessages, 1, 1, MaxChatMessagesHardCap);

@@ -260,7 +260,7 @@ public class Program
         {
             using (var server = new MockHttpServer())
             {
-                RunTest("1. Gemini native call + x-goog-api-key + thinkingConfig + token stats + output args", () =>
+                RunTest("1. Gemini 3.5 native call omits deprecated thinkingBudget + x-goog-api-key + token stats", () =>
                 {
                     server.Requests.Clear();
                     server.Handler = req => Tuple.Create(200,
@@ -273,6 +273,7 @@ public class Program
                     var bot = CreateBot(dir);
                     bot.CPH.Args["aiChatProvider"] = "gemini";
                     bot.CPH.Args["aiChatModel"] = "gemini-3.5-flash-lite";
+                    bot.CPH.Args["aiChatGeminiThinkingBudget"] = "0"; // Even legacy config=0 must be omitted on Gemini 3.5+!
                     bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1beta/models/{model}:generateContent";
                     bot.CPH.Args["aiChatLanguage"] = "de";
                     bot.CPH.Args["user"] = "Alice";
@@ -285,7 +286,7 @@ public class Program
                     Assert(server.Requests[0].Headers["x-goog-api-key"] == "TEST_GEMINI_KEY_123", "x-goog-api-key header missing");
 
                     JObject reqJson = JObject.Parse(server.Requests[0].Body);
-                    Assert(reqJson["generationConfig"]["thinkingConfig"]["thinkingBudget"].Value<int>() == 0, "Expected thinkingBudget 0");
+                    Assert(reqJson["generationConfig"]["thinkingConfig"] == null, "Gemini 3.5+ must omit deprecated thinkingBudget");
                     Assert(bot.CPH.SentMessages.Count == 1, "Expected 1 chat message");
                     Assert(bot.CPH.SentMessages[0] == "@Alice Hallo! Das ist Gemini.", "Unexpected chat reply: " + bot.CPH.SentMessages[0]);
                     Assert(bot.CPH.Args["aiResponse"].ToString() == "Hallo! Das ist Gemini.", "aiResponse arg mismatch");
@@ -293,7 +294,7 @@ public class Program
                     Assert((int)bot.CPH.Args["aiOutputTokens"] == 15, "aiOutputTokens (12+3 thoughts) mismatch");
                 });
 
-                RunTest("2. Gemini auto-retry without thinkingConfig if model rejects it with HTTP 400", () =>
+                RunTest("2. Legacy Gemini 2.5 sends thinkingBudget=0 and auto-retries on generic HTTP 400", () =>
                 {
                     server.Requests.Clear();
                     int callCount = 0;
@@ -301,7 +302,7 @@ public class Program
                     {
                         callCount++;
                         if (callCount == 1)
-                            return Tuple.Create(400, "{\"error\":{\"message\":\"thinkingConfig is not supported for this model\"}}");
+                            return Tuple.Create(400, "{\"error\":{\"code\":400,\"message\":\"Request contains an invalid argument.\",\"status\":\"INVALID_ARGUMENT\"}}");
                         return Tuple.Create(200, "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Retry worked!\"}]}}]}");
                     };
 
@@ -310,7 +311,8 @@ public class Program
                     var bot = CreateBot(dir);
                     bot.FakeEnvVars["SBOT_AI_CHAT_API_KEY"] = "ENV_KEY_ABC";
                     bot.CPH.Args["aiChatProvider"] = "gemini";
-                    bot.CPH.Args["aiChatModel"] = "gemma-4";
+                    bot.CPH.Args["aiChatModel"] = "gemini-2.5-flash";
+                    bot.CPH.Args["aiChatGeminiThinkingBudget"] = "0";
                     bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1beta/models/{model}:generateContent";
                     bot.CPH.Args["user"] = "Bob";
                     bot.CPH.Args["userId"] = "u2";
@@ -318,6 +320,8 @@ public class Program
 
                     bot.Execute();
                     Assert(server.Requests.Count == 2, "Expected 2 HTTP calls (initial + retry)");
+                    JObject firstBody = JObject.Parse(server.Requests[0].Body);
+                    Assert(firstBody["generationConfig"]["thinkingConfig"]["thinkingBudget"].Value<int>() == 0, "First 2.5 request should include thinkingBudget 0");
                     JObject secondBody = JObject.Parse(server.Requests[1].Body);
                     Assert(secondBody["generationConfig"]["thinkingConfig"] == null, "Second request should omit thinkingConfig");
                     Assert(bot.CPH.SentMessages[0].Contains("Retry worked!"), "Expected retry reply");
