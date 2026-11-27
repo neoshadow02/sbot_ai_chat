@@ -155,7 +155,7 @@ def make_execute_csharp_method(key: str, execute_code_id: str, method: str, inde
     }
 
 
-def make_command(key: str, command_text: str, group: str = "AI Chat", mode: int = 0) -> dict:
+def make_command(key: str, command_text: str, group: str = "[AI] [Chat]", mode: int = 0) -> dict:
     return {
         "id": gid(key),
         "name": command_text,
@@ -201,7 +201,7 @@ def make_test_trigger(key: str) -> dict:
     }
 
 
-def make_action(key: str, name: str, sub_actions: list, triggers: list = None, group: str = "AI Chat", concurrent: bool = False) -> dict:
+def make_action(key: str, name: str, sub_actions: list, triggers: list = None, group: str = "[AI] [Chat]", concurrent: bool = False) -> dict:
     return {
         "id": gid(key),
         "queue": DEFAULT_QUEUE_ID,
@@ -244,7 +244,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
         "AI Chat - Core",
         sub_actions=[core_csharp_sub],
         triggers=[],
-        group="AI Chat",
+        group="[AI] [Chat]",
         concurrent=False,
     )
 
@@ -414,9 +414,9 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
     )
 
     # Commands
-    cmd_ai = make_command("cmd:ai", "!ai", group="AI Chat", mode=0)
-    cmd_update = make_command("cmd:aiUpdate", "!aiUpdate", group="AI Chat", mode=0)
-    cmd_getupdate = make_command("cmd:aiGetUpdate", "!aiGetUpdate", group="AI Chat", mode=0)
+    cmd_ai = make_command("cmd:ai", "!ai", group="[AI] [Chat]", mode=0)
+    cmd_update = make_command("cmd:aiUpdate", "!aiUpdate", group="[AI] [Chat]", mode=0)
+    cmd_getupdate = make_command("cmd:aiGetUpdate", "!aiGetUpdate", group="[AI] [Chat]", mode=0)
 
     def make_load_settings_group(prefix: str) -> dict:
         return make_group(
