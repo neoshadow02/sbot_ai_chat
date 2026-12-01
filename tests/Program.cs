@@ -84,14 +84,13 @@ public class MockCPHBase
 public class TestableAIChat : CPHInline
 {
     public DateTime FakeUtcNow = new DateTime(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc);
-    public string FakeApiKeyFilePath = "";
-    public string FakeGitHubTokenFilePath = "";
-    public string FakeUpdateDir = "";
+    public string FakePluginRootDir = "";
     public Dictionary<string, string> FakeEnvVars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public Func<string, int, string> OnFetchReleaseJson;
     public Func<string, int, string> OnDownloadImportString;
     public Func<string, string, Dictionary<string, string>, int, object> OnSendAiHttpPost;
+    public Func<string, string, bool> OnCreateReadmeShortcut;
     public bool ClipboardResult = true;
     public string LastClipboardText = null;
     public List<string> DownloadedUrls = new List<string>();
@@ -104,9 +103,19 @@ public class TestableAIChat : CPHInline
         return FakeEnvVars.TryGetValue(name, out val) ? val : null;
     }
 
-    protected override string GetApiKeyFilePath() { return FakeApiKeyFilePath; }
-    protected override string GetGitHubTokenFilePath() { return FakeGitHubTokenFilePath; }
-    protected override string GetUpdateOutputDirectory() { return FakeUpdateDir; }
+    protected override string GetPluginRootDirectory()
+    {
+        return string.IsNullOrEmpty(FakePluginRootDir) ? base.GetPluginRootDirectory() : FakePluginRootDir;
+    }
+
+    protected override bool TryCreatePluginReadmeShortcut(string pluginRoot, string repoUrl)
+    {
+        return OnCreateReadmeShortcut != null ? OnCreateReadmeShortcut(pluginRoot, repoUrl) : false;
+    }
+
+    public string CallGetDataDirectory() { return GetDataDirectory(); }
+    public string CallGetApiKeyFilePath() { return GetApiKeyFilePath(); }
+    public string CallGetGitHubTokenFilePath() { return GetGitHubTokenFilePath(); }
 
     protected override string FetchLatestReleaseJson(string apiUrl, int timeoutMs)
     {
@@ -249,9 +258,7 @@ public class Program
     {
         var bot = new TestableAIChat();
         bot.ResetStaticCooldowns();
-        bot.FakeApiKeyFilePath = Path.Combine(tempDir, "api_key.txt");
-        bot.FakeGitHubTokenFilePath = Path.Combine(tempDir, "github_token.txt");
-        bot.FakeUpdateDir = Path.Combine(tempDir, "AIChat_Updates");
+        bot.FakePluginRootDir = Path.Combine(Path.Combine(tempDir, "plugins"), "sbot_ai_chat");
         bot.CPH.Args["aiChatCheckForUpdates"] = "false"; // Avoid external network in unit tests
         return bot;
     }
@@ -280,8 +287,9 @@ public class Program
                         "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"internal thought\",\"thought\":true},{\"text\":\"**Hallo!** Das ist `Gemini`.\"}]}}],\"usageMetadata\":{\"promptTokenCount\":25,\"candidatesTokenCount\":12,\"thoughtsTokenCount\":3}}");
 
                     string dir = Path.Combine(tempRoot, "t1");
-                    Directory.CreateDirectory(dir);
-                    File.WriteAllText(Path.Combine(dir, "api_key.txt"), "# comment\nTEST_GEMINI_KEY_123\n");
+                    string dataDir = Path.Combine(Path.Combine(Path.Combine(dir, "plugins"), "sbot_ai_chat"), "data");
+                    Directory.CreateDirectory(dataDir);
+                    File.WriteAllText(Path.Combine(dataDir, "api_key.txt"), "# comment\nTEST_GEMINI_KEY_123\n");
 
                     var bot = CreateBot(dir);
                     bot.CPH.Args["aiChatProvider"] = "gemini";
@@ -647,9 +655,13 @@ public class Program
                     bot.DownloadedUrls.Clear();
                     bot.CPH.Args["rawInput"] = "";
                     bot.DownloadUpdate();
+                    string versionDir = Path.Combine(Path.Combine(Path.Combine(bot.FakePluginRootDir, "updates"), "version"), "2.0.0");
                     Assert(bot.DownloadedUrls.Count == 1 && bot.DownloadedUrls[0].EndsWith("/update.sb"), "Default download should fetch update.sb");
-                    Assert(File.Exists(Path.Combine(bot.FakeUpdateDir, "update_v2.0.0.sb")), "update_v2.0.0.sb not written");
+                    Assert(File.Exists(Path.Combine(versionDir, "update.sb")), "updates/version/2.0.0/update.sb not written");
                     Assert(bot.LastClipboardText == validUpdateSb, "Clipboard should receive update.sb content");
+                    string readmeUrlPath = Path.Combine(bot.FakePluginRootDir, "readme.url");
+                    Assert(File.Exists(readmeUrlPath), "readme.url fallback not created");
+                    Assert(File.ReadAllText(readmeUrlPath).Contains("URL=https://github.com/neoshadow02/sbot_ai_chat"), "readme.url content mismatch");
                     // Safe chat path: must NOT leak absolute path!
                     Assert(!bot.CPH.SentMessages[0].Contains(tempRoot), "Chat message leaked absolute filesystem path: " + bot.CPH.SentMessages[0]);
 
@@ -659,7 +671,7 @@ public class Program
                     bot.OnDownloadImportString = (url, timeout) => url.EndsWith("/import.sb") ? validImportSb : null;
                     bot.DownloadUpdate();
                     Assert(bot.DownloadedUrls.Count == 2 && bot.DownloadedUrls[1].EndsWith("/import.sb"), "Should fall back to import.sb");
-                    Assert(File.Exists(Path.Combine(bot.FakeUpdateDir, "import_v2.0.0.sb")), "import_v2.0.0.sb not written on fallback");
+                    Assert(File.Exists(Path.Combine(versionDir, "import.sb")), "updates/version/2.0.0/import.sb not written on fallback");
 
                     // Explicit 'full' flag downloads import.sb directly
                     bot.CPH.SentMessages.Clear();
@@ -812,6 +824,42 @@ public class Program
                     botG.CPH.Args["rawInput"] = "";
                     botG.CheckUpdateManual();
                     Assert(botG.CPH.SentMessages[0].Contains("❌"), "role=3 Moderator must be denied !aiUpdate");
+                });
+
+                RunTest("12. Unified plugin directory structure (data/*, readme.lnk & readme.url fallback)", () =>
+                {
+                    string dirLnk = Path.Combine(tempRoot, "t12_lnk");
+                    Directory.CreateDirectory(dirLnk);
+                    var botLnk = CreateBot(dirLnk);
+                    botLnk.CPH.Args["aiChatCheckForUpdates"] = "false";
+                    string capturedUrl = null;
+                    botLnk.OnCreateReadmeShortcut = (root, url) =>
+                    {
+                        capturedUrl = url;
+                        File.WriteAllText(Path.Combine(root, "readme.lnk"), "FAKE_LNK");
+                        return true;
+                    };
+                    botLnk.CheckForUpdate();
+                    Assert(capturedUrl == "https://github.com/neoshadow02/sbot_ai_chat", "readme.lnk repo URL mismatch");
+                    Assert(File.Exists(Path.Combine(botLnk.FakePluginRootDir, "readme.lnk")), "readme.lnk should exist when shortcut succeeds");
+                    Assert(!File.Exists(Path.Combine(botLnk.FakePluginRootDir, "readme.url")), "readme.url must not be created when readme.lnk succeeds");
+
+                    // Verify data directory paths
+                    string expectedDataDir = Path.Combine(botLnk.FakePluginRootDir, "data");
+                    Assert(botLnk.CallGetDataDirectory() == expectedDataDir, "GetDataDirectory mismatch");
+                    Assert(botLnk.CallGetApiKeyFilePath() == Path.Combine(expectedDataDir, "api_key.txt"), "GetApiKeyFilePath mismatch");
+                    Assert(botLnk.CallGetGitHubTokenFilePath() == Path.Combine(expectedDataDir, "github_token.txt"), "GetGitHubTokenFilePath mismatch");
+
+                    // Fallback to readme.url when shortcut creation fails
+                    string dirUrl = Path.Combine(tempRoot, "t12_url");
+                    Directory.CreateDirectory(dirUrl);
+                    var botUrl = CreateBot(dirUrl);
+                    botUrl.CPH.Args["aiChatCheckForUpdates"] = "false";
+                    botUrl.OnCreateReadmeShortcut = (root, url) => false;
+                    botUrl.CheckForUpdate();
+                    string fallbackUrlFile = Path.Combine(botUrl.FakePluginRootDir, "readme.url");
+                    Assert(File.Exists(fallbackUrlFile), "readme.url fallback should exist when readme.lnk fails");
+                    Assert(File.ReadAllText(fallbackUrlFile) == "[InternetShortcut]\r\nURL=https://github.com/neoshadow02/sbot_ai_chat\r\n", "readme.url exact content mismatch");
                 });
             }
         }

@@ -255,7 +255,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
         sub_actions=[
             make_comment(
                 "cfg:comment_security",
-                "SECURITY: Leave aiChatApiKey EMPTY! Save your API key in <Streamer.bot>\\AIChat_Config\\api_key.txt or env var SBOT_AI_CHAT_API_KEY so it is never exported or leaked.",
+                "SECURITY: Leave aiChatApiKey EMPTY! Save your API key in <Streamer.bot>\\plugins\\sbot_ai_chat\\data\\api_key.txt or env var SBOT_AI_CHAT_API_KEY so it is never exported or leaked.",
                 index=0,
                 color="#FF8000",
             ),

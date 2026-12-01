@@ -1,10 +1,7 @@
 # Local secrets & Streamer.bot runtime folders (NEVER commit!)
+plugins/
 api_key.txt
 github_token.txt
-AIChat_Config/
-AIChat_Updates/
-*_Config/api_key.txt
-*_Updates/github_token.txt
 *.env
 .env
 
