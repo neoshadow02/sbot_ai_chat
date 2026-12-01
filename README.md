@@ -1,4 +1,10 @@
-# 🤖 Streamer.bot AI Chat (`!ai`)
+# 🤖 Streamer.bot AI Chat (`sbot_ai_chat`)
+
+![Streamer.bot](https://img.shields.io/badge/Streamer.bot-v1.0.7%2B-blueviolet)
+![C#](https://img.shields.io/badge/C%23-7.3%20%2F%20.NET%204.8-blue)
+![Sprachen](https://img.shields.io/badge/Sprachen-8%20%2B%20custom-brightgreen)
+![Version](https://img.shields.io/badge/Version-v1.0.2-0284c7)
+![License](https://img.shields.io/badge/License-Apache--2.0-lightgrey)
 
 Eine sichere, kostenbewusste **Multi-Provider-AI-Chatbot-Erweiterung** für **Streamer.bot (v1.0.7+)** mit dem Chat-Befehl **`!ai`**.
 
@@ -21,24 +27,27 @@ Standardmäßig vorkonfiguriert für **Google Gemini (Google AI Studio – inkl.
 
 ## 📑 Inhaltsverzeichnis
 
-1. [Schnellstart & Installation (1-Klick-Import)](#-schnellstart--installation-1-klick-import)
-2. [API-Key sicher hinterlegen](#-api-key-sicher-hinterlegen)
-3. [Konfigurationsbeispiele für AI-Anbieter](#-konfigurationsbeispiele-für-ai-anbieter)
-   - [Google Gemini (Empfohlen / Standard)](#1-google-gemini-empfohlen--standard)
-   - [OpenAI (ChatGPT / GPT-Modelle)](#2-openai-chatgpt--gpt-modelle)
-   - [Anthropic (Claude)](#3-anthropic-claude)
-   - [OpenRouter (400+ Modelle & kostenlose `:free`-Modelle)](#4-openrouter-400-modelle--kostenlose-free-modelle)
-   - [Groq (Sehr schnell + Free Tier)](#5-groq-sehr-schnell--free-tier)
-   - [Ollama & LM Studio (Lokal & 100 % kostenlos)](#6-ollama--lm-studio-lokal--100--kostenlos)
-   - [Weitere OpenAI-kompatible Anbieter (`custom`: Mistral, DeepSeek, xAI, Google OpenAI-Compat)](#7-weitere-openai-kompatible-anbieter-custom)
-4. [WICHTIG: Kostenfallen, Budget-Schutz & Sicherheit](#-wichtig-kostenfallen-budget-schutz--sicherheit)
-5. [Alle Befehle (`!ai`)](#-alle-befehle-ai)
-6. [Alle Einstellungen (`AI Chat - Settings - Config`)](#-alle-einstellungen-ai-chat---settings---config)
-7. [Mehrsprachigkeit (8 Sprachen + `custom`)](#-mehrsprachigkeit-8-sprachen--custom)
-8. [TTS & OBS-Overlay anbinden](#-tts--obs-overlay-anbinden)
-9. [Update-System (`update.sb` vs. `import.sb`)](#-update-system-updatesb-vs-importsb)
-10. [Fehlerbehebung (Troubleshooting)](#-fehlerbehebung-troubleshooting)
-11. [Entwicklung & Verifikation](#-entwicklung--verifikation)
+- [✨ Highlights](#-highlights)
+- [🚀 Schnellstart & Installation (1-Klick-Import)](#-schnellstart--installation-1-klick-import)
+- [📁 Plugin-Ablagestruktur](#-plugin-ablagestruktur)
+- [🔐 API-Key sicher hinterlegen](#-api-key-sicher-hinterlegen)
+- [🧠 Konfigurationsbeispiele für AI-Anbieter](#-konfigurationsbeispiele-für-ai-anbieter)
+  - [Google Gemini (Empfohlen / Standard)](#1-google-gemini-empfohlen--standard)
+  - [OpenAI (ChatGPT / GPT-Modelle)](#2-openai-chatgpt--gpt-modelle)
+  - [Anthropic (Claude)](#3-anthropic-claude)
+  - [OpenRouter (400+ Modelle & kostenlose `:free`-Modelle)](#4-openrouter-400-modelle--kostenlose-free-modelle)
+  - [Groq (Sehr schnell + Free Tier)](#5-groq-sehr-schnell--free-tier)
+  - [Ollama & LM Studio (Lokal & 100 % kostenlos)](#6-ollama--lm-studio-lokal--100--kostenlos)
+  - [Weitere OpenAI-kompatible Anbieter (`custom`)](#7-weitere-openai-kompatible-anbieter-custom)
+- [⚠️ WICHTIG: Kostenfallen, Budget-Schutz & Sicherheit](#️-wichtig-kostenfallen-budget-schutz--sicherheit)
+- [🎮 Alle Befehle (`!ai`)](#-alle-befehle-ai)
+- [⚙️ Alle Einstellungen (`AI Chat - Settings - Config`)](#️-alle-einstellungen-ai-chat---settings---config)
+- [🌍 Mehrsprachigkeit (8 Sprachen + `custom`)](#-mehrsprachigkeit-8-sprachen--custom)
+- [🔊 TTS & OBS-Overlay anbinden](#-tts--obs-overlay-anbinden)
+- [🔄 Update-System (`update.sb` vs. `import.sb`)](#-update-system-updatesb-vs-importsb)
+- [🩺 Fehlerbehebung (Troubleshooting)](#-fehlerbehebung-troubleshooting)
+- [🛠️ Entwicklung & Verifikation](#️-entwicklung--verifikation)
+- [📄 Lizenz](#-lizenz)
 
 ---
 
@@ -73,6 +82,27 @@ Nach dem Import findest du in der Gruppe **`[AI] [Chat]`** folgende Actions:
 ### Schritt 3: API-Key sicher hinterlegen & testen
 1. Hinterlege deinen **Google Gemini API-Key** in `<Streamer.bot-Ordner>\plugins\sbot_ai_chat\data\api_key.txt` (Details siehe nächster Abschnitt).
 2. Schreibe im Chat: `!ai Erkläre mir in einem Satz, warum der Himmel blau ist.`
+
+---
+
+## 📁 Plugin-Ablagestruktur
+
+Alle lokalen Dateien dieses Plugins liegen einheitlich unter `<Streamer.bot-Ordner>\plugins\sbot_ai_chat\` *(der Repo-Link `readme.lnk` wird automatisch erzeugt, Fallback `readme.url`)*:
+
+```text
+<Streamer.bot-Ordner>\
+└── plugins\
+    └── sbot_ai_chat\
+        ├── readme.lnk                       # Windows-Shortcut -> https://github.com/neoshadow02/sbot_ai_chat
+        ├── data\
+        │   ├── api_key.txt                  # Dein AI-Provider API-Key (1 Zeile, export-sicher)
+        │   └── github_token.txt             # Optional: Fine-Grained PAT (nur bei privatem GitHub-Repo)
+        └── updates\
+            └── version\
+                └── 1.0.2\
+                    ├── update.sb            # Standard-Download (!aiGetUpdate)
+                    └── import.sb            # Voll-Setup-Download (!aiGetUpdate full)
+```
 
 ---
 
