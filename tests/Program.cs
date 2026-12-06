@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Newtonsoft.Json.Linq;
 
 public class MockTwitchUser
@@ -84,6 +86,7 @@ public class MockCPHBase
 public class TestableAIChat : CPHInline
 {
     public DateTime FakeUtcNow = new DateTime(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc);
+    public string FakeBaseDir = "";
     public string FakePluginRootDir = "";
     public Dictionary<string, string> FakeEnvVars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -103,6 +106,11 @@ public class TestableAIChat : CPHInline
         return FakeEnvVars.TryGetValue(name, out val) ? val : null;
     }
 
+    protected override string GetBaseDirectory()
+    {
+        return string.IsNullOrEmpty(FakeBaseDir) ? base.GetBaseDirectory() : FakeBaseDir;
+    }
+
     protected override string GetPluginRootDirectory()
     {
         return string.IsNullOrEmpty(FakePluginRootDir) ? base.GetPluginRootDirectory() : FakePluginRootDir;
@@ -116,6 +124,13 @@ public class TestableAIChat : CPHInline
     public string CallGetDataDirectory() { return GetDataDirectory(); }
     public string CallGetApiKeyFilePath() { return GetApiKeyFilePath(); }
     public string CallGetGitHubTokenFilePath() { return GetGitHubTokenFilePath(); }
+    public AiPluginSettings TestLoadSettings(bool forceReload = false) { return LoadSettingsFromDiskCached(forceReload); }
+    public bool TestSaveSettings(AiPluginSettings s, bool createBackup = true) { return SaveSettingsWithBackup(s, createBackup); }
+    public bool TestHasLegacySettings() { return HasLegacySettings(); }
+    public string TestGetSettingsFilePath() { return GetSettingsFilePath(); }
+    public string TestGetSettingsBackupsDirectory() { return GetSettingsBackupsDirectory(); }
+    public string TestGetUpdateVersionDirectory(string folder) { return GetUpdateVersionDirectory(folder); }
+    public string TestBuildSettingsXaml() { return BuildSettingsXaml(); }
 
     protected override string FetchLatestReleaseJson(string apiUrl, int timeoutMs)
     {
@@ -258,6 +273,7 @@ public class Program
     {
         var bot = new TestableAIChat();
         bot.ResetStaticCooldowns();
+        bot.FakeBaseDir = tempDir;
         bot.FakePluginRootDir = Path.Combine(Path.Combine(tempDir, "plugins"), "sbot_ai_chat");
         bot.CPH.Args["aiChatCheckForUpdates"] = "false"; // Avoid external network in unit tests
         return bot;
@@ -616,6 +632,7 @@ public class Program
                     Directory.CreateDirectory(dir);
                     var bot = CreateBot(dir);
                     bot.CPH.Args["aiChatCheckForUpdates"] = "true";
+                    bot.CPH.Args["aiChatUpdateChannel"] = "stable";
                     bot.CPH.Args["aiChatLanguage"] = "de";
                     bot.OnFetchReleaseJson = (url, timeout) =>
                         "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_ai_chat/releases/tag/v2.0.0\"}";
@@ -655,9 +672,10 @@ public class Program
                     bot.DownloadedUrls.Clear();
                     bot.CPH.Args["rawInput"] = "";
                     bot.DownloadUpdate();
-                    string versionDir = Path.Combine(Path.Combine(Path.Combine(bot.FakePluginRootDir, "updates"), "version"), "2.0.0");
+                    string versionDir = bot.TestGetUpdateVersionDirectory("2.0.0");
+                    Assert(!versionDir.Contains("version") && versionDir.Replace('\\', '/').EndsWith("plugins/sbot_ai_chat/updates/2.0.0"), "Flat update dir mismatch: " + versionDir);
                     Assert(bot.DownloadedUrls.Count == 1 && bot.DownloadedUrls[0].EndsWith("/update.sb"), "Default download should fetch update.sb");
-                    Assert(File.Exists(Path.Combine(versionDir, "update.sb")), "updates/version/2.0.0/update.sb not written");
+                    Assert(File.Exists(Path.Combine(versionDir, "update.sb")), "updates/2.0.0/update.sb not written");
                     Assert(bot.LastClipboardText == validUpdateSb, "Clipboard should receive update.sb content");
                     string readmeUrlPath = Path.Combine(bot.FakePluginRootDir, "readme.url");
                     Assert(File.Exists(readmeUrlPath), "readme.url fallback not created");
@@ -671,7 +689,7 @@ public class Program
                     bot.OnDownloadImportString = (url, timeout) => url.EndsWith("/import.sb") ? validImportSb : null;
                     bot.DownloadUpdate();
                     Assert(bot.DownloadedUrls.Count == 2 && bot.DownloadedUrls[1].EndsWith("/import.sb"), "Should fall back to import.sb");
-                    Assert(File.Exists(Path.Combine(versionDir, "import.sb")), "updates/version/2.0.0/import.sb not written on fallback");
+                    Assert(File.Exists(Path.Combine(versionDir, "import.sb")), "updates/2.0.0/import.sb not written on fallback");
 
                     // Explicit 'full' flag downloads import.sb directly
                     bot.CPH.SentMessages.Clear();
@@ -751,6 +769,7 @@ public class Program
 
                     // Case A: Twitch Command Triggered with role="4" (NO isBroadcaster arg!) -> ALLOWED
                     var botA = CreateBot(dir);
+                    botA.CPH.Args["aiChatUpdateChannel"] = "stable";
                     botA.OnFetchReleaseJson = releaseJson;
                     botA.CPH.Args["user"] = "StreamerDE";
                     botA.CPH.Args["userName"] = "streamerde";
@@ -761,6 +780,7 @@ public class Program
 
                     // Case B: broadcastUserId match (NO isBroadcaster, NO role) -> ALLOWED
                     var botB = CreateBot(dir);
+                    botB.CPH.Args["aiChatUpdateChannel"] = "stable";
                     botB.OnFetchReleaseJson = releaseJson;
                     botB.CPH.Args["user"] = "StreamerDE";
                     botB.CPH.Args["userId"] = "12345";
@@ -770,6 +790,7 @@ public class Program
 
                     // Case C: Anti-spoofing - userId != broadcastUserId even if display name matches -> DENIED
                     var botC = CreateBot(dir);
+                    botC.CPH.Args["aiChatUpdateChannel"] = "stable";
                     botC.OnFetchReleaseJson = releaseJson;
                     botC.CPH.Args["user"] = "StreamerDE";
                     botC.CPH.Args["userName"] = "streamerde";
@@ -781,6 +802,7 @@ public class Program
 
                     // Case D: CPH.TwitchGetBroadcaster() fallback when role & broadcastUserId absent -> ALLOWED on Twitch
                     var botD = CreateBot(dir);
+                    botD.CPH.Args["aiChatUpdateChannel"] = "stable";
                     botD.OnFetchReleaseJson = releaseJson;
                     botD.CPH.ConnectedBroadcaster = new MockTwitchUser { UserId = "12345", UserLogin = "streamerde", UserName = "StreamerDE" };
                     botD.CPH.Args["user"] = "StreamerDE";
@@ -791,6 +813,7 @@ public class Program
 
                     // Case E: YouTube source must NOT match TwitchGetBroadcaster fallback -> DENIED
                     var botE = CreateBot(dir);
+                    botE.CPH.Args["aiChatUpdateChannel"] = "stable";
                     botE.OnFetchReleaseJson = releaseJson;
                     botE.CPH.ConnectedBroadcaster = new MockTwitchUser { UserId = "12345", UserLogin = "streamerde", UserName = "StreamerDE" };
                     botE.CPH.Args["user"] = "StreamerDE";
@@ -801,6 +824,7 @@ public class Program
 
                     // Case F: Shared Chat guest broadcaster -> ALWAYS DENIED even with isBroadcaster=true & role=4
                     var botF = CreateBot(dir);
+                    botF.CPH.Args["aiChatUpdateChannel"] = "stable";
                     botF.OnFetchReleaseJson = releaseJson;
                     botF.CPH.Args["user"] = "GuestBroadcaster";
                     botF.CPH.Args["userId"] = "77777";
@@ -812,6 +836,7 @@ public class Program
 
                     // Case G: role="3" (Moderator) -> allowed for !ai stats, DENIED for !aiUpdate
                     var botG = CreateBot(dir);
+                    botG.CPH.Args["aiChatUpdateChannel"] = "stable";
                     botG.OnFetchReleaseJson = releaseJson;
                     botG.CPH.Args["user"] = "TwitchMod";
                     botG.CPH.Args["userId"] = "55555";
@@ -860,6 +885,189 @@ public class Program
                     string fallbackUrlFile = Path.Combine(botUrl.FakePluginRootDir, "readme.url");
                     Assert(File.Exists(fallbackUrlFile), "readme.url fallback should exist when readme.lnk fails");
                     Assert(File.ReadAllText(fallbackUrlFile) == "[InternetShortcut]\r\nURL=https://github.com/neoshadow02/sbot_ai_chat\r\n", "readme.url exact content mismatch");
+                });
+
+                RunTest("13. SettingsJson persistence, precedence over legacy GlobalVars, CustomMessages, Arg override & 10-backup rotation", () =>
+                {
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(200, "{\"choices\":[{\"message\":{\"content\":\"Antwort aus JSON\"}}]}");
+
+                    string dir = Path.Combine(tempRoot, "t13");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.CPH.Globals["AICHAT_aiChatMaxDailyRequests"] = "999";
+                    bot.CPH.Globals["AICHAT_aiChatProvider"] = "openai";
+                    bot.CPH.Globals["AICHAT_aiChatLanguage"] = "en";
+                    bot.CPH.Globals["AICHAT_aiChatMsgUsage"] = "LEGACY_SHOULD_NOT_WIN";
+
+                    var cfg = bot.TestLoadSettings(true);
+                    cfg.Provider = "ollama";
+                    cfg.ApiUrl = server.BaseUrl + "v1/chat/completions";
+                    cfg.MaxDailyRequests = 1;
+                    cfg.GlobalCooldownSeconds = 0;
+                    cfg.UserCooldownSeconds = 0;
+                    cfg.Language = "custom";
+                    cfg.CustomMessages["aiChatMsgUsage"] = "JSON_CUSTOM_USAGE_%user%";
+                    Assert(bot.TestSaveSettings(cfg, true), "Initial SaveSettings must succeed");
+                    Assert(File.Exists(bot.TestGetSettingsFilePath()), "settings.json must exist");
+                    Assert(bot.TestLoadSettings(true).MaxDailyRequests == 1, "Reloaded MaxDailyRequests must be 1");
+
+                    // Runtime: settings.json CustomMessages & Language must beat legacy GlobalVars
+                    bot.CPH.Args["user"] = "Link";
+                    bot.CPH.Args["userId"] = "u13";
+                    bot.CPH.Args["rawInput"] = "";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0] == "JSON_CUSTOM_USAGE_Link",
+                        "Expected JSON_CUSTOM_USAGE_Link, got: " + (bot.CPH.SentMessages.Count > 0 ? bot.CPH.SentMessages[0] : "<none>"));
+
+                    // Runtime Action-Arg overrides settings.json
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["aiChatMsgUsage"] = "ARG_OVERRIDE_%user%";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages[0] == "ARG_OVERRIDE_Link", "Action-Arg must override settings.json");
+
+                    // Runtime settings.json MaxDailyRequests=1 + Provider=ollama wins over legacy globals (999 / openai)
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args.Remove("aiChatMsgUsage");
+                    bot.CPH.Args["rawInput"] = "Frage 1";
+                    bot.Execute();
+                    Assert(server.Requests.Count == 1, "Provider=ollama from settings.json must succeed");
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "Frage 2";
+                    bot.Execute();
+                    Assert(server.Requests.Count == 1 && bot.CPH.SentMessages[0].Contains("1"), "Daily cap=1 from settings.json must block second request");
+
+                    // 12 sequential saves must rotate backups strictly down to 10
+                    for (int i = 1; i <= 12; i++)
+                    {
+                        bot.FakeUtcNow = bot.FakeUtcNow.AddSeconds(1);
+                        cfg.MaxPromptLength = 300 + i;
+                        Assert(bot.TestSaveSettings(cfg, true), "SaveSettings #" + i + " must succeed");
+                    }
+                    string[] backups = Directory.GetFiles(bot.TestGetSettingsBackupsDirectory(), "settings_*.json");
+                    Assert(backups.Length == 10, "Backup rotation must retain max 10 files, got " + backups.Length);
+                });
+
+                RunTest("14. HasLegacySettings ignores runtime stats and triggers auto-migration", () =>
+                {
+                    string dir = Path.Combine(tempRoot, "t14");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.CPH.Globals["AICHAT_daily_requests"] = "5";
+                    bot.CPH.Globals["AICHAT_total_requests"] = "42";
+                    Assert(!bot.TestHasLegacySettings(), "HasLegacySettings must be false when only runtime stats exist");
+
+                    bot.CPH.Globals["AICHAT_aiChatModel"] = "legacy-test-model";
+                    bot.CPH.Globals["AICHAT_aiChatMsgUsage"] = "LEGACY_USAGE_%user%";
+                    Assert(bot.TestHasLegacySettings(), "HasLegacySettings must be true when legacy config or custom msg exists");
+
+                    var migrated = bot.TestLoadSettings(true);
+                    Assert(File.Exists(bot.TestGetSettingsFilePath()), "Auto-migration must create settings.json");
+                    Assert(migrated.Model == "legacy-test-model", "Migrated Model mismatch");
+                    Assert(migrated.CustomMessages["aiChatMsgUsage"] == "LEGACY_USAGE_%user%", "Migrated CustomMessage mismatch");
+                });
+
+                RunTest("15. Security: API key stored strictly in api_key.txt and NEVER in settings.json", () =>
+                {
+                    string dir = Path.Combine(tempRoot, "t15");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    string apiKeyPath = bot.CallGetApiKeyFilePath();
+                    Directory.CreateDirectory(Path.GetDirectoryName(apiKeyPath));
+                    const string secretKey = "sk-test-super-secret-api-key-99999";
+                    File.WriteAllText(apiKeyPath, secretKey, new UTF8Encoding(false));
+
+                    var cfg = bot.TestLoadSettings(true);
+                    cfg.Provider = "openai";
+                    Assert(bot.TestSaveSettings(cfg, false), "SaveSettings must succeed");
+                    string settingsJson = File.ReadAllText(bot.TestGetSettingsFilePath());
+                    Assert(!settingsJson.Contains(secretKey), "settings.json must NEVER contain the API key");
+                });
+
+                RunTest("16. Dual-Channel Updater: dev commit format (no vdev-), flat dev-<sha> path & stable rollback", () =>
+                {
+                    string dir = Path.Combine(tempRoot, "t16");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    bot.CPH.Args["aiChatCheckForUpdates"] = "true";
+                    bot.CPH.Args["aiChatLanguage"] = "de";
+                    bot.OnFetchReleaseJson = (url, timeout) =>
+                    {
+                        if (url.IndexOf("/commits/dev", StringComparison.OrdinalIgnoreCase) >= 0)
+                            return "{\"sha\":\"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\"html_url\":\"https://github.com/neoshadow02/sbot_ai_chat/commit/a1b2c3d\"}";
+                        if (url.IndexOf("/releases/latest", StringComparison.OrdinalIgnoreCase) >= 0)
+                            return "{\"tag_name\":\"v1.0.2\",\"html_url\":\"https://github.com/neoshadow02/sbot_ai_chat/releases/tag/v1.0.2\"}";
+                        return null;
+                    };
+                    bot.OnDownloadImportString = (url, timeout) =>
+                    {
+                        if (url.IndexOf("/dev/update.sb", StringComparison.OrdinalIgnoreCase) >= 0) return validUpdateSb;
+                        if (url.IndexOf("/v1.0.2/update.sb", StringComparison.OrdinalIgnoreCase) >= 0) return validUpdateSb;
+                        return null;
+                    };
+
+                    // Dev check
+                    bot.CPH.Args["isBroadcaster"] = true;
+                    bot.CheckUpdateManual();
+                    Assert(bot.CPH.SentMessages.Count == 1, "Expected dev update message");
+                    Assert(bot.CPH.SentMessages[0].Contains("1.1.0-dev") && bot.CPH.SentMessages[0].Contains("a1b2c3d"),
+                        "Dev update message must include 1.1.0-dev and a1b2c3d");
+                    Assert(!bot.CPH.SentMessages[0].Contains("vdev-"), "Message must NOT contain malformed vdev- prefix");
+
+                    // Dev download -> flat updates/dev-a1b2c3d/update.sb
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "";
+                    bot.DownloadUpdate();
+                    string devDir = bot.TestGetUpdateVersionDirectory("dev-a1b2c3d");
+                    Assert(File.Exists(Path.Combine(devDir, "update.sb")), "Dev update.sb must exist at flat updates/dev-a1b2c3d/");
+                    Assert(!devDir.Contains("version"), "Flat dev update path must not contain version/");
+
+                    // Stable rollback from -dev -> flat updates/1.0.2/update.sb
+                    bot.CPH.SentMessages.Clear();
+                    bot.CPH.Args["rawInput"] = "stable";
+                    bot.DownloadUpdate();
+                    string rollbackDir = bot.TestGetUpdateVersionDirectory("1.0.2");
+                    Assert(File.Exists(Path.Combine(rollbackDir, "update.sb")), "Stable rollback update.sb must exist at flat updates/1.0.2/");
+                    Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0].Contains("1.0.2"), "Rollback success chat message expected");
+                });
+
+                RunTest("17. GUI XAML well-formedness, Dark ControlTemplates, StaticResources & FindName parity", () =>
+                {
+                    string dir = Path.Combine(tempRoot, "t17");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    string xaml = bot.TestBuildSettingsXaml();
+                    XDocument doc = XDocument.Parse(xaml);
+                    Assert(doc.Root != null, "XAML root must parse cleanly");
+
+                    var definedKeys = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (Match km in Regex.Matches(xaml, "x:Key=\"([^\"]+)\""))
+                        definedKeys.Add(km.Groups[1].Value);
+                    foreach (Match sm in Regex.Matches(xaml, "\\{StaticResource\\s+([^\\}\\s,]+)\\}"))
+                        Assert(definedKeys.Contains(sm.Groups[1].Value), "Missing StaticResource key in XAML: " + sm.Groups[1].Value);
+
+                    Assert(xaml.Contains("<ControlTemplate TargetType=\"ScrollBar\">"), "Missing ScrollBar ControlTemplate");
+                    Assert(xaml.Contains("<ControlTemplate TargetType=\"ComboBox\">"), "Missing ComboBox ControlTemplate");
+                    Assert(xaml.Contains("<ControlTemplate TargetType=\"CheckBox\">"), "Missing CheckBox ControlTemplate");
+                    Assert(xaml.Contains("<ControlTemplate TargetType=\"RadioButton\">"), "Missing RadioButton ControlTemplate");
+
+                    var xNames = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (Match xm in Regex.Matches(xaml, "x:Name=\"([^\"]+)\""))
+                        xNames.Add(xm.Groups[1].Value);
+
+                    string mainCsPath = Path.Combine(repoRoot, "main.cs");
+                    if (!File.Exists(mainCsPath))
+                    {
+                        DirectoryInfo d = new DirectoryInfo(AppContext.BaseDirectory);
+                        while (d != null && !File.Exists(Path.Combine(d.FullName, "main.cs")))
+                            d = d.Parent;
+                        if (d != null) mainCsPath = Path.Combine(d.FullName, "main.cs");
+                    }
+                    Assert(File.Exists(mainCsPath), "main.cs must be locatable: " + mainCsPath);
+                    string mainSrc = File.ReadAllText(mainCsPath);
+                    Assert(!mainSrc.Contains("using System.Windows.Shapes;"), "main.cs must NOT contain 'using System.Windows.Shapes;'");
+                    foreach (Match fm in Regex.Matches(mainSrc, "FindName\\(\"([^\"]+)\"\\)"))
+                        Assert(xNames.Contains(fm.Groups[1].Value), "FindName target missing from XAML x:Name: " + fm.Groups[1].Value);
                 });
             }
         }

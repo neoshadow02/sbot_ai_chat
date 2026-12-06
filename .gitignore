@@ -2,6 +2,8 @@
 plugins/
 api_key.txt
 github_token.txt
+settings.json
+*_jwt.txt
 *.env
 .env
 

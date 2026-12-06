@@ -161,7 +161,6 @@ public class CPHInline
     private static readonly object SettingsCacheLock = new object();
     private static readonly object SettingsGuiLock = new object();
     private static Window _activeSettingsWindow = null;
-    private static AiPluginSettings _cachedSettings = null;
     private static DateTime _cachedSettingsMtimeUtc = DateTime.MinValue;
     private static string _cachedSettingsPath = null;
     private static bool _requestInFlight = false;
@@ -521,7 +520,8 @@ public class CPHInline
             EnsurePluginDirectoryAndReadmeLink();
             string lang = GetLanguage();
             SyncSettingsFromArgs(lang);
-            if (!IsConfigBoolTrue("aiChatCheckForUpdates", VarCheckForUpdates, true))
+            bool defaultCheck = HasSettingsFile() ? LoadSettingsFromDiskCached().CheckForUpdates : true;
+            if (!IsConfigBoolTrue("aiChatCheckForUpdates", VarCheckForUpdates, defaultCheck))
                 return true;
 
             RunUpdateCheck(lang, isManualCommand: false);
@@ -564,8 +564,15 @@ public class CPHInline
                 return true;
             }
 
+            string manualChannel = "";
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                if (tokens[i] == "stable" || tokens[i] == "release" || tokens[i] == "main") manualChannel = "stable";
+                else if (tokens[i] == "dev" || tokens[i] == "beta") manualChannel = "dev";
+            }
+
             SetVar(VarLastManualUpdateIso, GetUtcNow().ToString("o", CultureInfo.InvariantCulture));
-            RunUpdateCheck(lang, isManualCommand: true);
+            RunUpdateCheck(lang, isManualCommand: true, channelOverride: manualChannel);
         }
         catch (Exception ex)
         {
@@ -2151,9 +2158,12 @@ public class CPHInline
         if (!string.IsNullOrEmpty(argCh))
             return NormalizeUpdateChannel(argCh);
 
-        AiPluginSettings s = LoadSettingsFromDiskCached();
-        if (s != null && !string.IsNullOrWhiteSpace(s.UpdateChannel))
-            return NormalizeUpdateChannel(s.UpdateChannel);
+        if (HasSettingsFile())
+        {
+            AiPluginSettings s = LoadSettingsFromDiskCached();
+            if (s != null && !string.IsNullOrWhiteSpace(s.UpdateChannel))
+                return NormalizeUpdateChannel(s.UpdateChannel);
+        }
 
         string g = GetGlobalStringRaw(VarUpdateChannel);
         if (!string.IsNullOrEmpty(g))
@@ -2451,7 +2461,8 @@ public class CPHInline
     {
         try
         {
-            if (!IsConfigBoolTrue("aiChatCheckForUpdates", VarCheckForUpdates, true))
+            bool defaultCheck = HasSettingsFile() ? LoadSettingsFromDiskCached().CheckForUpdates : true;
+            if (!IsConfigBoolTrue("aiChatCheckForUpdates", VarCheckForUpdates, defaultCheck))
                 return;
 
             string rawLastCheck = GetGlobalStringRaw(VarLastUpdateCheckIso);
@@ -2469,9 +2480,11 @@ public class CPHInline
         }
     }
 
-    private void RunUpdateCheck(string lang, bool isManualCommand)
+    private void RunUpdateCheck(string lang, bool isManualCommand, string channelOverride = "")
     {
-        string channel = GetConfiguredUpdateChannel();
+        string channel = !string.IsNullOrEmpty(channelOverride)
+            ? NormalizeUpdateChannel(channelOverride)
+            : GetConfiguredUpdateChannel();
         RunUpdateCheckCore(channel, lang, isManualCommand, sendChat: true, out _, out _, out _);
     }
 
@@ -2519,7 +2532,8 @@ public class CPHInline
                 if (updateAvailable)
                 {
                     statusSummary = $"Neuer Dev-Build verfügbar: {shortSha} (Kanal: dev).";
-                    if (sendChat && (isManualCommand || IsConfigBoolTrue("aiChatUpdateNotifyChat", VarUpdateNotifyChat, true)))
+                    bool defaultNotify = HasSettingsFile() ? LoadSettingsFromDiskCached().UpdateNotifyChat : true;
+                    if (sendChat && (isManualCommand || IsConfigBoolTrue("aiChatUpdateNotifyChat", VarUpdateNotifyChat, defaultNotify)))
                     {
                         SafeSendMessage(Msg("aiChatMsgUpdateAvailable", lang)
                             .Replace("%currentVersion%", ScriptVersion)
@@ -2575,7 +2589,8 @@ public class CPHInline
             {
                 statusSummary = $"Update verfügbar! Aktuell: v{ScriptVersion} → Neu: v{cleanLatest}.";
                 CPH.LogWarn($"{LogTag} Update available! Current: v{ScriptVersion} -> Latest: v{cleanLatest} | {releaseUrl}");
-                if (sendChat && (isManualCommand || IsConfigBoolTrue("aiChatUpdateNotifyChat", VarUpdateNotifyChat, true)))
+                bool defaultNotify = HasSettingsFile() ? LoadSettingsFromDiskCached().UpdateNotifyChat : true;
+                if (sendChat && (isManualCommand || IsConfigBoolTrue("aiChatUpdateNotifyChat", VarUpdateNotifyChat, defaultNotify)))
                 {
                     SafeSendMessage(Msg("aiChatMsgUpdateAvailable", lang)
                         .Replace("%currentVersion%", ScriptVersion)
@@ -2617,9 +2632,14 @@ public class CPHInline
         return Environment.GetEnvironmentVariable(name);
     }
 
+    protected virtual string GetBaseDirectory()
+    {
+        return AppDomain.CurrentDomain.BaseDirectory;
+    }
+
     protected virtual string GetPluginRootDirectory()
     {
-        return Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, PluginsRootFolderName), GitHubRepoName);
+        return Path.Combine(Path.Combine(GetBaseDirectory(), PluginsRootFolderName), GitHubRepoName);
     }
 
     protected virtual string GetUpdateOutputDirectory()
@@ -2998,7 +3018,7 @@ public class CPHInline
         try
         {
             string normalizedTarget = Path.GetFullPath(fullPath).TrimEnd('\\', '/');
-            string baseDirRaw = AppDomain.CurrentDomain.BaseDirectory;
+            string baseDirRaw = GetBaseDirectory();
             if (!string.IsNullOrWhiteSpace(baseDirRaw))
             {
                 string baseDir = Path.GetFullPath(baseDirRaw).TrimEnd('\\', '/');
@@ -3197,6 +3217,9 @@ public class CPHInline
             string s = obj.ToString();
             if (!string.IsNullOrEmpty(s)) return s;
         }
+        if (HasSettingsFile())
+            return defaultValue;
+
         string saved = GetGlobalStringPreserveSpaces(globalKey);
         return !string.IsNullOrEmpty(saved) ? saved : defaultValue;
     }
@@ -3205,6 +3228,9 @@ public class CPHInline
     {
         if (CPH.TryGetArg(argKey, out object obj) && obj != null)
             return ParseBoolString(obj.ToString(), defaultValue);
+
+        if (HasSettingsFile())
+            return defaultValue;
 
         string saved = GetGlobalStringRaw(globalKey);
         if (!string.IsNullOrEmpty(saved))
@@ -3272,6 +3298,12 @@ public class CPHInline
 
     private string GetStoredLanguageFast()
     {
+        if (HasSettingsFile())
+        {
+            AiPluginSettings js = LoadSettingsFromDiskCached();
+            if (js != null && !string.IsNullOrEmpty(js.Language))
+                return NormalizeLanguage(js.Language);
+        }
         string globalLang = GetGlobalStringRaw(VarLanguage);
         return !string.IsNullOrEmpty(globalLang) ? NormalizeLanguage(globalLang) : "de";
     }
@@ -3306,9 +3338,20 @@ public class CPHInline
                 SetVar(GlobalPrefix + key, argVal);
                 return argVal;
             }
-            string savedVal = GetGlobalStringPreserveSpaces(GlobalPrefix + key);
-            if (!string.IsNullOrEmpty(savedVal))
-                return savedVal;
+
+            if (HasSettingsFile())
+            {
+                AiPluginSettings js = LoadSettingsFromDiskCached();
+                string jsonVal;
+                if (js != null && js.CustomMessages != null && js.CustomMessages.TryGetValue(key, out jsonVal) && !string.IsNullOrEmpty(jsonVal))
+                    return jsonVal;
+            }
+            else
+            {
+                string savedVal = GetGlobalStringPreserveSpaces(GlobalPrefix + key);
+                if (!string.IsNullOrEmpty(savedVal))
+                    return savedVal;
+            }
 
             return GetBuiltInMessage(key, "de");
         }
@@ -3638,7 +3681,7 @@ public class CPHInline
     // =========================================================================
     // SETTINGS MODEL, JSON PERSISTENCE, LEGACY MIGRATION & NATIVE WPF GUI
     // =========================================================================
-    private class AiPluginSettings
+    public class AiPluginSettings
     {
         public int SchemaVersion { get; set; } = 1;
         public string Provider { get; set; } = DefaultProvider;
@@ -3723,32 +3766,55 @@ public class CPHInline
 
     private static AiPluginSettings _cachedSettingsObj = null;
 
-    private string GetSettingsFilePath()
+    protected virtual string GetSettingsFilePath()
     {
-        return Path.Combine(GetDataDirectory(), "settings.json");
+        return Path.Combine(GetDataDirectory(), SettingsFileName);
     }
 
-    private AiPluginSettings LoadSettingsFromDiskCached()
+    protected virtual string GetSettingsBackupsDirectory()
+    {
+        return Path.Combine(GetDataDirectory(), PluginBackupsFolderName);
+    }
+
+    protected virtual bool HasSettingsFile()
+    {
+        return File.Exists(GetSettingsFilePath());
+    }
+
+    protected AiPluginSettings LoadSettingsFromDiskCached(bool forceReload = false)
     {
         try
         {
             string path = GetSettingsFilePath();
             if (!File.Exists(path))
             {
-                AiPluginSettings def = AiPluginSettings.CreateDefaults();
-                SaveSettingsWithBackup(def, false);
-                return def;
+                if (HasLegacySettings())
+                {
+                    AiPluginSettings migrated = AiPluginSettings.CreateDefaults();
+                    ApplyLegacySettingsTo(migrated);
+                    migrated.Normalize();
+                    SaveSettingsWithBackup(migrated, false);
+                    return migrated;
+                }
+                return AiPluginSettings.CreateDefaults();
             }
+
             DateTime mtime = File.GetLastWriteTimeUtc(path);
-            if (_cachedSettingsObj != null && _cachedSettingsPath == path && _cachedSettingsMtimeUtc == mtime)
-                return _cachedSettingsObj;
+            lock (SettingsCacheLock)
+            {
+                if (!forceReload && _cachedSettingsObj != null && _cachedSettingsPath == path && _cachedSettingsMtimeUtc == mtime)
+                    return _cachedSettingsObj;
+            }
 
             string json = File.ReadAllText(path, Encoding.UTF8);
             AiPluginSettings loaded = JsonConvert.DeserializeObject<AiPluginSettings>(json) ?? AiPluginSettings.CreateDefaults();
             loaded.Normalize();
-            _cachedSettingsObj = loaded;
-            _cachedSettingsPath = path;
-            _cachedSettingsMtimeUtc = mtime;
+            lock (SettingsCacheLock)
+            {
+                _cachedSettingsObj = loaded;
+                _cachedSettingsPath = path;
+                _cachedSettingsMtimeUtc = mtime;
+            }
             return loaded;
         }
         catch
@@ -3757,7 +3823,7 @@ public class CPHInline
         }
     }
 
-    private bool SaveSettingsWithBackup(AiPluginSettings settings, bool createBackup)
+    protected bool SaveSettingsWithBackup(AiPluginSettings settings, bool createBackup = true)
     {
         try
         {
@@ -3769,15 +3835,22 @@ public class CPHInline
 
             if (createBackup && File.Exists(path))
             {
-                string bDir = Path.Combine(dataDir, "backups");
+                string bDir = GetSettingsBackupsDirectory();
                 Directory.CreateDirectory(bDir);
-                string bPath = Path.Combine(bDir, "settings_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".json");
+                string stamp = GetUtcNow().ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+                string bPath = Path.Combine(bDir, "settings_" + stamp + ".json");
+                int suffix = 1;
+                while (File.Exists(bPath) && suffix <= 999)
+                {
+                    bPath = Path.Combine(bDir, "settings_" + stamp + "_" + suffix.ToString("000", CultureInfo.InvariantCulture) + ".json");
+                    suffix++;
+                }
                 File.Copy(path, bPath, true);
                 try
                 {
                     string[] files = Directory.GetFiles(bDir, "settings_*.json");
                     Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < files.Length - 10; i++)
+                    for (int i = 0; i < files.Length - MaxSettingsBackups; i++)
                     {
                         try { File.Delete(files[i]); } catch { }
                     }
@@ -3790,9 +3863,13 @@ public class CPHInline
             if (File.Exists(path)) File.Delete(path);
             File.Move(tmp, path);
 
-            _cachedSettingsObj = settings.Clone();
-            _cachedSettingsPath = path;
-            _cachedSettingsMtimeUtc = File.GetLastWriteTimeUtc(path);
+            DateTime mtime = File.GetLastWriteTimeUtc(path);
+            lock (SettingsCacheLock)
+            {
+                _cachedSettingsObj = settings.Clone();
+                _cachedSettingsPath = path;
+                _cachedSettingsMtimeUtc = mtime;
+            }
             SetVar(VarLanguage, settings.Language);
             SetVar(VarUpdateChannel, settings.UpdateChannel);
             SetVar(VarCheckForUpdates, settings.CheckForUpdates ? "true" : "false");
@@ -3806,14 +3883,74 @@ public class CPHInline
         }
     }
 
-    private bool HasLegacySettings()
+    protected bool HasLegacySettings()
     {
-        string[] legacyVars = new string[] { VarProvider, VarModel, VarSystemPrompt, VarMaxDailyRequests, VarGlobalCooldownSeconds, VarAllowedRoles };
+        string[] legacyVars = new string[]
+        {
+            VarProvider, VarModel, VarFallbackModel, VarApiUrl, VarAllowInsecureLocalHttp, VarSystemPrompt,
+            VarTemperature, VarMaxOutputTokens, VarGeminiThinkingBudget, VarMemoryMode, VarMemoryTurns,
+            VarMentionUser, VarStripMarkdown, VarMaxChatMessages, VarTimeoutSeconds, VarEnabled,
+            VarAllowedRoles, VarGlobalCooldownSeconds, VarUserCooldownSeconds, VarModBypassCooldown,
+            VarMaxDailyRequests, VarMaxPromptLength, VarLanguage, VarUpdateChannel, VarCheckForUpdates, VarUpdateNotifyChat
+        };
         for (int i = 0; i < legacyVars.Length; i++)
         {
-            if (!string.IsNullOrWhiteSpace(GetGlobalStringRaw(legacyVars[i]))) return true;
+            if (!string.IsNullOrWhiteSpace(GetGlobalStringRaw(legacyVars[i])))
+                return true;
+        }
+        for (int i = 0; i < AiMessageKeys.Length; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(GetGlobalStringPreserveSpaces(GlobalPrefix + AiMessageKeys[i])))
+                return true;
         }
         return false;
+    }
+
+    private void ApplyLegacySettingsTo(AiPluginSettings target)
+    {
+        if (target == null) return;
+
+        string sVal;
+        int iVal;
+        double dVal;
+
+        sVal = GetGlobalStringRaw(VarProvider); if (!string.IsNullOrEmpty(sVal)) target.Provider = NormalizeProvider(sVal);
+        sVal = GetGlobalStringRaw(VarModel); if (!string.IsNullOrEmpty(sVal)) target.Model = sVal;
+        sVal = GetGlobalStringRaw(VarFallbackModel); if (!string.IsNullOrEmpty(sVal)) target.FallbackModel = sVal;
+        sVal = GetGlobalStringRaw(VarApiUrl); if (!string.IsNullOrEmpty(sVal)) target.ApiUrl = sVal;
+        sVal = GetGlobalStringRaw(VarAllowInsecureLocalHttp); if (!string.IsNullOrEmpty(sVal)) target.AllowInsecureLocalHttp = ParseBoolString(sVal, target.AllowInsecureLocalHttp);
+        sVal = GetGlobalStringPreserveSpaces(VarSystemPrompt); if (!string.IsNullOrWhiteSpace(sVal)) target.SystemPrompt = sVal.Trim();
+        sVal = GetGlobalStringRaw(VarTemperature); if (!string.IsNullOrEmpty(sVal) && double.TryParse(sVal.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out dVal)) target.Temperature = dVal;
+        sVal = GetGlobalStringRaw(VarMaxOutputTokens); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxOutputTokens = iVal;
+        sVal = GetGlobalStringRaw(VarGeminiThinkingBudget); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.GeminiThinkingBudget = iVal;
+        sVal = GetGlobalStringRaw(VarMemoryMode); if (!string.IsNullOrEmpty(sVal)) target.MemoryMode = NormalizeMemoryMode(sVal);
+        sVal = GetGlobalStringRaw(VarMemoryTurns); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MemoryTurns = iVal;
+        sVal = GetGlobalStringRaw(VarMentionUser); if (!string.IsNullOrEmpty(sVal)) target.MentionUser = ParseBoolString(sVal, target.MentionUser);
+        sVal = GetGlobalStringRaw(VarStripMarkdown); if (!string.IsNullOrEmpty(sVal)) target.StripMarkdown = ParseBoolString(sVal, target.StripMarkdown);
+        sVal = GetGlobalStringRaw(VarMaxChatMessages); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxChatMessages = iVal;
+        sVal = GetGlobalStringRaw(VarTimeoutSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.TimeoutSeconds = iVal;
+        sVal = GetGlobalStringRaw(VarEnabled); if (!string.IsNullOrEmpty(sVal)) target.Enabled = ParseBoolString(sVal, target.Enabled);
+        sVal = GetGlobalStringRaw(VarAllowedRoles); if (!string.IsNullOrEmpty(sVal)) target.AllowedRoles = NormalizeAllowedRoles(sVal);
+        sVal = GetGlobalStringRaw(VarGlobalCooldownSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.GlobalCooldownSeconds = iVal;
+        sVal = GetGlobalStringRaw(VarUserCooldownSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.UserCooldownSeconds = iVal;
+        sVal = GetGlobalStringRaw(VarModBypassCooldown); if (!string.IsNullOrEmpty(sVal)) target.ModBypassCooldown = ParseBoolString(sVal, target.ModBypassCooldown);
+        sVal = GetGlobalStringRaw(VarMaxDailyRequests); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxDailyRequests = iVal;
+        sVal = GetGlobalStringRaw(VarMaxPromptLength); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxPromptLength = iVal;
+        sVal = GetGlobalStringRaw(VarLanguage); if (!string.IsNullOrEmpty(sVal)) target.Language = NormalizeLanguage(sVal);
+        sVal = GetGlobalStringRaw(VarUpdateChannel); if (!string.IsNullOrEmpty(sVal)) target.UpdateChannel = NormalizeUpdateChannel(sVal);
+        sVal = GetGlobalStringRaw(VarCheckForUpdates); if (!string.IsNullOrEmpty(sVal)) target.CheckForUpdates = ParseBoolString(sVal, target.CheckForUpdates);
+        sVal = GetGlobalStringRaw(VarUpdateNotifyChat); if (!string.IsNullOrEmpty(sVal)) target.UpdateNotifyChat = ParseBoolString(sVal, target.UpdateNotifyChat);
+
+        if (target.CustomMessages == null)
+            target.CustomMessages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < AiMessageKeys.Length; i++)
+        {
+            string k = AiMessageKeys[i];
+            string custom = GetGlobalStringPreserveSpaces(GlobalPrefix + k);
+            if (!string.IsNullOrWhiteSpace(custom))
+                target.CustomMessages[k] = custom;
+        }
+        target.Normalize();
     }
 
     private static readonly string[] AiMessageKeys = new string[]
@@ -3882,12 +4019,13 @@ public class CPHInline
         }
     }
 
-    private string BuildSettingsXaml()
+    protected virtual string BuildSettingsXaml()
     {
         return @"<Window xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
         xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
         Title=""AI Chat (!ai) — Einstellungen"" Width=""1040"" Height=""700"" MinWidth=""920"" MinHeight=""620""
-        WindowStartupLocation=""CenterScreen"" Background=""#1C1C23"" Foreground=""#F0F0F8"" FontFamily=""Segoe UI"" FontSize=""13"">
+        WindowStartupLocation=""CenterScreen"" Background=""#1C1C23"" Foreground=""#F0F0F8"" FontFamily=""Segoe UI"" FontSize=""13""
+        UseLayoutRounding=""True"" SnapsToDevicePixels=""True"">
   <Window.Resources>
     <SolidColorBrush x:Key=""BgWindow"" Color=""#1C1C23""/>
     <SolidColorBrush x:Key=""BgBar"" Color=""#16161C""/>
@@ -3896,7 +4034,9 @@ public class CPHInline
     <SolidColorBrush x:Key=""BgInput"" Color=""#17171E""/>
     <SolidColorBrush x:Key=""BorderSubtle"" Color=""#323242""/>
     <SolidColorBrush x:Key=""BorderInput"" Color=""#3A3A4C""/>
-    <SolidColorBrush x:Key=""Accent"" Color=""#9146FF""/>
+    <SolidColorBrush x:Key=""AccentPurple"" Color=""#9146FF""/>
+    <SolidColorBrush x:Key=""AccentPurpleHover"" Color=""#A970FF""/>
+    <SolidColorBrush x:Key=""TextPrimary"" Color=""#F0F0F8""/>
     <SolidColorBrush x:Key=""TextMuted"" Color=""#9A9AB0""/>
 
     <Style x:Key=""CardStyle"" TargetType=""Border"">
@@ -3907,9 +4047,9 @@ public class CPHInline
       <Setter Property=""Padding"" Value=""16""/>
     </Style>
     <Style x:Key=""CardTitleStyle"" TargetType=""TextBlock"">
-      <Setter Property=""FontSize"" Value=""11.5""/>
+      <Setter Property=""FontSize"" Value=""12""/>
       <Setter Property=""FontWeight"" Value=""Bold""/>
-      <Setter Property=""Foreground"" Value=""#C4C4DC""/>
+      <Setter Property=""Foreground"" Value=""#D7C2FF""/>
       <Setter Property=""Margin"" Value=""0,0,0,10""/>
     </Style>
     <Style x:Key=""HintStyle"" TargetType=""TextBlock"">
@@ -3919,11 +4059,12 @@ public class CPHInline
     </Style>
     <Style x:Key=""DarkTextBox"" TargetType=""TextBox"">
       <Setter Property=""Background"" Value=""{StaticResource BgInput}""/>
-      <Setter Property=""Foreground"" Value=""#F0F0F8""/>
-      <Setter Property=""CaretBrush"" Value=""#FFFFFF""/>
+      <Setter Property=""Foreground"" Value=""{StaticResource TextPrimary}""/>
+      <Setter Property=""CaretBrush"" Value=""#A970FF""/>
       <Setter Property=""BorderBrush"" Value=""{StaticResource BorderInput}""/>
       <Setter Property=""BorderThickness"" Value=""1""/>
       <Setter Property=""Padding"" Value=""8,5""/>
+      <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
       <Setter Property=""Template"">
         <Setter.Value>
           <ControlTemplate TargetType=""TextBox"">
@@ -3932,15 +4073,38 @@ public class CPHInline
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property=""IsFocused"" Value=""True""><Setter TargetName=""bd"" Property=""BorderBrush"" Value=""#9146FF""/></Trigger>
+              <Trigger Property=""IsEnabled"" Value=""False""><Setter TargetName=""bd"" Property=""Opacity"" Value=""0.45""/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key=""DarkPasswordBox"" TargetType=""PasswordBox"">
+      <Setter Property=""Background"" Value=""{StaticResource BgInput}""/>
+      <Setter Property=""Foreground"" Value=""{StaticResource TextPrimary}""/>
+      <Setter Property=""CaretBrush"" Value=""#A970FF""/>
+      <Setter Property=""BorderBrush"" Value=""{StaticResource BorderInput}""/>
+      <Setter Property=""BorderThickness"" Value=""1""/>
+      <Setter Property=""Padding"" Value=""8,5""/>
+      <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""PasswordBox"">
+            <Border x:Name=""bd"" Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""{TemplateBinding BorderThickness}"" CornerRadius=""5"">
+              <ScrollViewer x:Name=""PART_ContentHost"" Margin=""0""/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property=""IsFocused"" Value=""True""><Setter TargetName=""bd"" Property=""BorderBrush"" Value=""#9146FF""/></Trigger>
+              <Trigger Property=""IsEnabled"" Value=""False""><Setter TargetName=""bd"" Property=""Opacity"" Value=""0.45""/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
     <Style x:Key=""DarkButton"" TargetType=""Button"">
-      <Setter Property=""Background"" Value=""#2A2A38""/>
-      <Setter Property=""Foreground"" Value=""#ECECF6""/>
-      <Setter Property=""BorderBrush"" Value=""#424256""/>
+      <Setter Property=""Background"" Value=""#272733""/>
+      <Setter Property=""Foreground"" Value=""#E8E8F4""/>
+      <Setter Property=""BorderBrush"" Value=""#3C3C4E""/>
       <Setter Property=""BorderThickness"" Value=""1""/>
       <Setter Property=""Padding"" Value=""12,6""/>
       <Setter Property=""FontWeight"" Value=""SemiBold""/>
@@ -3952,7 +4116,9 @@ public class CPHInline
               <ContentPresenter HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#353548""/></Trigger>
+              <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#333344""/></Trigger>
+              <Trigger Property=""IsPressed"" Value=""True""><Setter TargetName=""bd"" Property=""Opacity"" Value=""0.85""/></Trigger>
+              <Trigger Property=""IsEnabled"" Value=""False""><Setter TargetName=""bd"" Property=""Opacity"" Value=""0.45""/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -3960,23 +4126,37 @@ public class CPHInline
     </Style>
     <Style x:Key=""PrimaryButton"" TargetType=""Button"" BasedOn=""{StaticResource DarkButton}"">
       <Setter Property=""Background"" Value=""#9146FF""/>
-      <Setter Property=""BorderBrush"" Value=""#9146FF""/>
+      <Setter Property=""BorderBrush"" Value=""#A970FF""/>
       <Setter Property=""Foreground"" Value=""#FFFFFF""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""Button"">
+            <Border x:Name=""bd"" Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""1"" CornerRadius=""6"" Padding=""{TemplateBinding Padding}"">
+              <ContentPresenter HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#A970FF""/></Trigger>
+              <Trigger Property=""IsPressed"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#772CE8""/></Trigger>
+              <Trigger Property=""IsEnabled"" Value=""False""><Setter TargetName=""bd"" Property=""Opacity"" Value=""0.45""/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key=""GreenButton"" TargetType=""Button"" BasedOn=""{StaticResource DarkButton}"">
       <Setter Property=""Background"" Value=""#143222""/>
       <Setter Property=""BorderBrush"" Value=""#22C55E""/>
-      <Setter Property=""Foreground"" Value=""#4ADE80""/>
+      <Setter Property=""Foreground"" Value=""#86EFAC""/>
     </Style>
     <Style x:Key=""AmberButton"" TargetType=""Button"" BasedOn=""{StaticResource DarkButton}"">
-      <Setter Property=""Background"" Value=""#3A2B12""/>
+      <Setter Property=""Background"" Value=""#2E2414""/>
       <Setter Property=""BorderBrush"" Value=""#F59E0B""/>
-      <Setter Property=""Foreground"" Value=""#FBBF24""/>
+      <Setter Property=""Foreground"" Value=""#FCD34D""/>
     </Style>
     <Style x:Key=""DangerButton"" TargetType=""Button"" BasedOn=""{StaticResource DarkButton}"">
-      <Setter Property=""Background"" Value=""#2E161B""/>
+      <Setter Property=""Background"" Value=""#331A1D""/>
       <Setter Property=""BorderBrush"" Value=""#EF4444""/>
-      <Setter Property=""Foreground"" Value=""#F87171""/>
+      <Setter Property=""Foreground"" Value=""#FCA5A5""/>
     </Style>
     <Style x:Key=""NavButton"" TargetType=""Button"">
       <Setter Property=""Background"" Value=""Transparent""/>
@@ -3990,9 +4170,127 @@ public class CPHInline
       <Setter Property=""Template"">
         <Setter.Value>
           <ControlTemplate TargetType=""Button"">
-            <Border Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""{TemplateBinding BorderThickness}"" Padding=""{TemplateBinding Padding}"">
+            <Border x:Name=""bd"" Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""{TemplateBinding BorderThickness}"" Padding=""{TemplateBinding Padding}"">
               <ContentPresenter HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
             </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#22222C""/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key=""PurpleSlider"" TargetType=""Slider"">
+      <Setter Property=""Minimum"" Value=""0""/>
+      <Setter Property=""Maximum"" Value=""100""/>
+      <Setter Property=""Height"" Value=""22""/>
+      <Setter Property=""Cursor"" Value=""Hand""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""Slider"">
+            <Grid VerticalAlignment=""Center"">
+              <Border Height=""8"" CornerRadius=""4"" Background=""#15151C"" BorderBrush=""#2E2E3D"" BorderThickness=""1""/>
+              <Track x:Name=""PART_Track"">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Command=""Slider.DecreaseLarge"" Focusable=""False"">
+                    <RepeatButton.Template>
+                      <ControlTemplate TargetType=""RepeatButton"">
+                        <Border Height=""8"" CornerRadius=""4,0,0,4"" Background=""#9146FF""/>
+                      </ControlTemplate>
+                    </RepeatButton.Template>
+                  </RepeatButton>
+                </Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton Command=""Slider.IncreaseLarge"" Focusable=""False"">
+                    <RepeatButton.Template>
+                      <ControlTemplate TargetType=""RepeatButton"">
+                        <Border Height=""8"" Background=""Transparent""/>
+                      </ControlTemplate>
+                    </RepeatButton.Template>
+                  </RepeatButton>
+                </Track.IncreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb Width=""16"" Height=""16"">
+                    <Thumb.Template>
+                      <ControlTemplate TargetType=""Thumb"">
+                        <Ellipse Fill=""#A970FF"" Stroke=""#FFFFFF"" StrokeThickness=""1.5""/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType=""CheckBox"">
+      <Setter Property=""Foreground"" Value=""#E6E6F2""/>
+      <Setter Property=""Cursor"" Value=""Hand""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""CheckBox"">
+            <StackPanel Orientation=""Horizontal"" VerticalAlignment=""Center"">
+              <Border x:Name=""box"" Width=""17"" Height=""17"" CornerRadius=""4"" Background=""#16161D"" BorderBrush=""#52526B"" BorderThickness=""1.5"" Margin=""0,0,9,0"" VerticalAlignment=""Center"">
+                <TextBlock x:Name=""chk"" Text=""✓"" Foreground=""#FFFFFF"" FontSize=""11"" FontWeight=""Bold"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"" Visibility=""Collapsed""/>
+              </Border>
+              <ContentPresenter VerticalAlignment=""Center""/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property=""IsChecked"" Value=""True"">
+                <Setter TargetName=""box"" Property=""Background"" Value=""#9146FF""/>
+                <Setter TargetName=""box"" Property=""BorderBrush"" Value=""#A970FF""/>
+                <Setter TargetName=""chk"" Property=""Visibility"" Value=""Visible""/>
+              </Trigger>
+              <Trigger Property=""IsMouseOver"" Value=""True"">
+                <Setter TargetName=""box"" Property=""BorderBrush"" Value=""#A970FF""/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType=""RadioButton"">
+      <Setter Property=""Foreground"" Value=""#F0F0F8""/>
+      <Setter Property=""FontWeight"" Value=""SemiBold""/>
+      <Setter Property=""Cursor"" Value=""Hand""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""RadioButton"">
+            <StackPanel Orientation=""Horizontal"" VerticalAlignment=""Center"">
+              <Border x:Name=""outer"" Width=""16"" Height=""16"" CornerRadius=""8"" Background=""#16161D"" BorderBrush=""#6A6A84"" BorderThickness=""2"" Margin=""0,0,9,0"" VerticalAlignment=""Center"">
+                <Ellipse x:Name=""dot"" Width=""7"" Height=""7"" Fill=""#A970FF"" Visibility=""Collapsed""/>
+              </Border>
+              <ContentPresenter VerticalAlignment=""Center""/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property=""IsChecked"" Value=""True"">
+                <Setter TargetName=""outer"" Property=""BorderBrush"" Value=""#A970FF""/>
+                <Setter TargetName=""dot"" Property=""Visibility"" Value=""Visible""/>
+              </Trigger>
+              <Trigger Property=""IsMouseOver"" Value=""True"">
+                <Setter TargetName=""outer"" Property=""BorderBrush"" Value=""#A970FF""/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType=""ComboBoxItem"">
+      <Setter Property=""Background"" Value=""#1C1C23""/>
+      <Setter Property=""Foreground"" Value=""#F0F0F8""/>
+      <Setter Property=""Padding"" Value=""10,6""/>
+      <Setter Property=""Cursor"" Value=""Hand""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""ComboBoxItem"">
+            <Border x:Name=""bd"" Background=""{TemplateBinding Background}"" Padding=""{TemplateBinding Padding}"">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property=""IsHighlighted"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#3A285C""/></Trigger>
+              <Trigger Property=""IsSelected"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#4D3182""/></Trigger>
+            </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
@@ -4003,14 +4301,88 @@ public class CPHInline
       <Setter Property=""BorderBrush"" Value=""{StaticResource BorderInput}""/>
       <Setter Property=""BorderThickness"" Value=""1""/>
       <Setter Property=""Padding"" Value=""8,5""/>
-    </Style>
-    <Style TargetType=""CheckBox"">
-      <Setter Property=""Foreground"" Value=""#E6E6F2""/>
       <Setter Property=""Cursor"" Value=""Hand""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""ComboBox"">
+            <Grid>
+              <ToggleButton x:Name=""ToggleButton"" Focusable=""False"" IsChecked=""{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"" ClickMode=""Press"">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType=""ToggleButton"">
+                    <Border x:Name=""bd"" Background=""#17171E"" BorderBrush=""#3A3A4C"" BorderThickness=""1"" CornerRadius=""5"">
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""28""/></Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column=""1"" Text=""▾"" Foreground=""#A8A8C0"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"" FontSize=""12""/>
+                      </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""bd"" Property=""BorderBrush"" Value=""#9146FF""/></Trigger>
+                      <Trigger Property=""IsChecked"" Value=""True""><Setter TargetName=""bd"" Property=""BorderBrush"" Value=""#9146FF""/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter IsHitTestVisible=""False"" Content=""{TemplateBinding SelectionBoxItem}"" ContentTemplate=""{TemplateBinding SelectionBoxItemTemplate}"" Margin=""10,0,28,0"" VerticalAlignment=""Center"" HorizontalAlignment=""Left""/>
+              <Popup IsOpen=""{TemplateBinding IsDropDownOpen}"" Placement=""Bottom"" AllowsTransparency=""True"" Focusable=""False"" PopupAnimation=""Slide"">
+                <Border MinWidth=""{TemplateBinding ActualWidth}"" MaxHeight=""240"" Background=""#1C1C23"" BorderBrush=""#52526B"" BorderThickness=""1"" CornerRadius=""6"" Margin=""0,2,0,0"" Padding=""2"">
+                  <ScrollViewer VerticalScrollBarVisibility=""Auto"">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
-    <Style TargetType=""RadioButton"">
-      <Setter Property=""Foreground"" Value=""#F0F0F8""/>
+    <Style TargetType=""ListBoxItem"">
+      <Setter Property=""Foreground"" Value=""#D4D4E4""/>
+      <Setter Property=""Padding"" Value=""8,5""/>
       <Setter Property=""Cursor"" Value=""Hand""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""ListBoxItem"">
+            <Border x:Name=""bd"" Background=""Transparent"" CornerRadius=""4"" Padding=""{TemplateBinding Padding}"" Margin=""0,1"">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""bd"" Property=""Background"" Value=""#282836""/></Trigger>
+              <Trigger Property=""IsSelected"" Value=""True"">
+                <Setter TargetName=""bd"" Property=""Background"" Value=""#3A285C""/>
+                <Setter Property=""Foreground"" Value=""#FFFFFF""/>
+                <Setter Property=""FontWeight"" Value=""SemiBold""/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType=""ScrollBar"">
+      <Setter Property=""Width"" Value=""8""/>
+      <Setter Property=""MinWidth"" Value=""8""/>
+      <Setter Property=""Background"" Value=""#15151C""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""ScrollBar"">
+            <Border Background=""#15151C"" CornerRadius=""4"" Margin=""2,0,0,0"">
+              <Track x:Name=""PART_Track"" IsDirectionReversed=""True"">
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType=""Thumb"">
+                        <Border x:Name=""thumbBd"" Background=""#3A3A4E"" CornerRadius=""4""/>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""thumbBd"" Property=""Background"" Value=""#9146FF""/></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
 
@@ -4020,8 +4392,8 @@ public class CPHInline
       <DockPanel>
         <StackPanel Orientation=""Horizontal"" VerticalAlignment=""Center"">
           <TextBlock Text=""🤖 AI Chat (!ai)"" FontSize=""15.5"" FontWeight=""Bold"" VerticalAlignment=""Center"" Margin=""0,0,10,0""/>
-          <Border Background=""#2E2248"" CornerRadius=""10"" Padding=""9,2"" Margin=""0,0,8,0"" VerticalAlignment=""Center"">
-            <TextBlock x:Name=""TxtVerBadge"" Text=""v1.3.0-dev"" Foreground=""#D7C2FF"" FontSize=""11"" FontWeight=""Bold""/>
+          <Border Background=""#2E2248"" BorderBrush=""#6B3FA0"" BorderThickness=""1"" CornerRadius=""10"" Padding=""9,2"" Margin=""0,0,8,0"" VerticalAlignment=""Center"">
+            <TextBlock x:Name=""TxtVerBadge"" Text=""v1.1.0-dev"" Foreground=""#C49BFF"" FontSize=""11"" FontWeight=""Bold""/>
           </Border>
           <Border x:Name=""BdChanBadge"" Background=""#3A2B12"" BorderBrush=""#B47409"" BorderThickness=""1"" CornerRadius=""10"" Padding=""9,2"" VerticalAlignment=""Center"">
             <TextBlock x:Name=""TxtChanBadge"" Text=""CHANNEL: DEV"" Foreground=""#FBBF24"" FontSize=""11"" FontWeight=""Bold""/>
@@ -4044,14 +4416,21 @@ public class CPHInline
 
     <!-- FOOTER -->
     <Border DockPanel.Dock=""Bottom"" Background=""{StaticResource BgBar}"" BorderBrush=""#2A2A36"" BorderThickness=""0,1,0,0"" Padding=""18,10"">
-      <DockPanel>
-        <StackPanel DockPanel.Dock=""Right"" Orientation=""Horizontal"">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width=""*""/>
+          <ColumnDefinition Width=""Auto""/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation=""Horizontal"" VerticalAlignment=""Center"">
+          <Ellipse x:Name=""EllStatusDot"" Width=""8"" Height=""8"" Fill=""#22C55E"" Margin=""0,0,8,0""/>
+          <TextBlock x:Name=""TxtStatus"" Text=""Bereit"" Foreground=""#9A9AB0"" FontSize=""12"" VerticalAlignment=""Center""/>
+        </StackPanel>
+        <StackPanel Grid.Column=""1"" Orientation=""Horizontal"">
           <Button x:Name=""BtnDefaults"" Content=""Standardwerte"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
           <Button x:Name=""BtnCancel"" Content=""Abbrechen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
           <Button x:Name=""BtnSave"" Content=""💾 Speichern"" Style=""{StaticResource PrimaryButton}""/>
         </StackPanel>
-        <TextBlock x:Name=""TxtStatus"" Text=""Bereit"" Foreground=""#9A9AB0"" FontSize=""12"" VerticalAlignment=""Center""/>
-      </DockPanel>
+      </Grid>
     </Border>
 
     <!-- CONTENT -->
@@ -4229,7 +4608,7 @@ public class CPHInline
               <Border x:Name=""BdUpdBanner"" Background=""#17171E"" BorderBrush=""#3E3E54"" BorderThickness=""1.5"" CornerRadius=""6"" Padding=""12,10"" Margin=""0,0,0,12"">
                 <StackPanel>
                   <TextBlock Text=""Installierte Version:"" Style=""{StaticResource HintStyle}""/>
-                  <TextBlock x:Name=""TxtUpdBannerVer"" Text=""v1.3.0-dev (DEV)"" FontSize=""15"" FontWeight=""Bold"" Foreground=""#C49BFF"" Margin=""0,2,0,4""/>
+                  <TextBlock x:Name=""TxtUpdBannerVer"" Text=""v1.1.0-dev (DEV)"" FontSize=""15"" FontWeight=""Bold"" Foreground=""#C49BFF"" Margin=""0,2,0,4""/>
                   <TextBlock x:Name=""TxtUpdResult"" Text=""Bereit für Update-Prüfung."" Foreground=""#D0D0E4"" FontSize=""12"" TextWrapping=""Wrap""/>
                 </StackPanel>
               </Border>
@@ -4265,8 +4644,10 @@ public class CPHInline
             <TextBlock Text=""📁 PLUGIN-ORDNER &amp; WARTUNG"" Style=""{StaticResource CardTitleStyle}""/>
             <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
             <Button x:Name=""BtnOpenPluginDir"" Content=""📂 Plugin-Ordner öffnen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
-            <Button x:Name=""BtnOpenDataDir"" Content=""📂 Daten- &amp; Backup-Ordner öffnen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
-            <Button x:Name=""BtnMigrateLegacy"" Content=""🔄 Legacy-Variablen prüfen &amp; migrieren"" Style=""{StaticResource DarkButton}""/>
+            <Button x:Name=""BtnOpenDataDir"" Content=""📂 Daten-Ordner öffnen (settings.json / api_key.txt)"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
+            <Button x:Name=""BtnOpenBackupsDir"" Content=""📂 Backup-Ordner öffnen (Auto-Backups)"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
+            <Button x:Name=""BtnMigrateLegacy"" Content=""🔄 Legacy-Variablen prüfen &amp; migrieren"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
+            <Button x:Name=""BtnOpenGitHub"" Content=""🌐 GitHub-Repository öffnen"" Style=""{StaticResource DarkButton}""/>
           </StackPanel>
         </Border>
       </Grid>
@@ -4328,10 +4709,17 @@ public class CPHInline
         var txtVerBadge = (TextBlock)win.FindName("TxtVerBadge");
         var bdChanBadge = (Border)win.FindName("BdChanBadge");
         var txtChanBadge = (TextBlock)win.FindName("TxtChanBadge");
+        var ellStatusDot = (System.Windows.Shapes.Ellipse)win.FindName("EllStatusDot");
         var txtStatus = (TextBlock)win.FindName("TxtStatus");
         var btnDefaults = (Button)win.FindName("BtnDefaults");
         var btnCancel = (Button)win.FindName("BtnCancel");
         var btnSave = (Button)win.FindName("BtnSave");
+
+        Action<string, SolidColorBrush> setStatus = delegate(string text, SolidColorBrush dotColor)
+        {
+            if (txtStatus != null) txtStatus.Text = text ?? "";
+            if (ellStatusDot != null && dotColor != null) ellStatusDot.Fill = dotColor;
+        };
 
         var navBtns = new Button[] {
             (Button)win.FindName("NavBtn0"), (Button)win.FindName("NavBtn1"), (Button)win.FindName("NavBtn2"),
@@ -4414,7 +4802,9 @@ public class CPHInline
         var btnResetDaily = (Button)win.FindName("BtnResetDaily");
         var btnOpenPluginDir = (Button)win.FindName("BtnOpenPluginDir");
         var btnOpenDataDir = (Button)win.FindName("BtnOpenDataDir");
+        var btnOpenBackupsDir = (Button)win.FindName("BtnOpenBackupsDir");
         var btnMigrateLegacy = (Button)win.FindName("BtnMigrateLegacy");
+        var btnOpenGitHub = (Button)win.FindName("BtnOpenGitHub");
 
         // Tab 6
         var btnLogDev = (Button)win.FindName("BtnLogDev");
@@ -4441,14 +4831,14 @@ public class CPHInline
         btnSaveKey.Click += delegate
         {
             if (showKey) realApiKey = (txtApiKey.Text ?? "").Trim();
-            else if (!string.IsNullOrEmpty(txtApiKey.Text) && txtApiKey.Text.IndexOf('•') < 0) realApiKey = txtApiKey.Text.Trim();
+            else if (!string.IsNullOrEmpty(txtApiKey.Text) && txtApiKey.Text.IndexOf("•", StringComparison.Ordinal) < 0) realApiKey = txtApiKey.Text.Trim();
             try
             {
                 Directory.CreateDirectory(GetDataDirectory());
                 File.WriteAllText(GetApiKeyFilePath(), realApiKey ?? "", new UTF8Encoding(false));
-                txtStatus.Text = "✅ API-Key in data\\api_key.txt gespeichert.";
+                setStatus("✅ API-Key in data\\api_key.txt gespeichert.", brush(34, 197, 94));
             }
-            catch (Exception ex) { txtStatus.Text = "⚠️ Fehler beim Speichern des API-Keys: " + SanitizeLogText(ex.Message); }
+            catch (Exception ex) { setStatus("⚠️ Fehler beim Speichern des API-Keys: " + SanitizeLogText(ex.Message), brush(239, 68, 68)); }
         };
 
         // Language & Tokens
@@ -4465,7 +4855,7 @@ public class CPHInline
         Action refreshPreview = delegate
         {
             string t = txtMsgEditor.Text ?? "";
-            txtChatPreview.Text = t.Replace("%user%", "Viewer").Replace("%role%", "VIP").Replace("%max%", "300").Replace("%seconds%", "15").Replace("%limit%", "100").Replace("%version%", ScriptVersion).Replace("%currentVersion%", ScriptVersion).Replace("%latestVersion%", "1.3.0");
+            txtChatPreview.Text = t.Replace("%user%", "Viewer").Replace("%role%", "VIP").Replace("%max%", "300").Replace("%seconds%", "15").Replace("%limit%", "100").Replace("%version%", ScriptVersion).Replace("%currentVersion%", ScriptVersion).Replace("%latestVersion%", ScriptVersion);
         };
         Action loadSelectedMsg = delegate
         {
@@ -4495,9 +4885,9 @@ public class CPHInline
             for (int i = 0; i < AiMessageKeys.Length; i++) working.CustomMessages[AiMessageKeys[i]] = GetBuiltInMessageForLang(AiMessageKeys[i], srcLang);
             cmbLang.SelectedItem = "custom";
             loadSelectedMsg();
-            txtStatus.Text = "📋 Vorlage (" + srcLang + ") in Custom übernommen.";
+            setStatus("📋 Vorlage (" + srcLang + ") in Custom übernommen.", brush(169, 112, 255));
         };
-        btnResetTexts.Click += delegate { working.CustomMessages.Clear(); loadSelectedMsg(); txtStatus.Text = "↺ Eigene Texte zurückgesetzt."; };
+        btnResetTexts.Click += delegate { working.CustomMessages.Clear(); loadSelectedMsg(); setStatus("↺ Eigene Texte zurückgesetzt.", brush(245, 158, 11)); };
 
         // Tab 4 Update Banner Glow & Channel
         Action<string> styleUpdateBanner = delegate(string st)
@@ -4519,45 +4909,77 @@ public class CPHInline
         {
             string ch = rbChanDev.IsChecked == true ? "dev" : "stable";
             txtUpdResult.Text = "Prüfe GitHub (" + ch + ")...";
+            btnCheckUpd.IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                bool avail; string lbl; string sum;
-                bool ok = RunUpdateCheckCore(ch, working.Language, true, false, out avail, out lbl, out sum);
-                win.Dispatcher.Invoke(new Action(delegate
+                bool avail = false; string lbl = ScriptVersion; string sum = ""; bool ok = false;
+                try { ok = RunUpdateCheckCore(ch, working.Language, true, false, out avail, out lbl, out sum); }
+                catch (Exception ex) { sum = SanitizeLogText(ex.Message); }
+                if (isWindowClosed) return;
+                try
                 {
-                    if (isWindowClosed) return;
-                    txtUpdResult.Text = sum;
-                    styleUpdateBanner(!ok ? "neutral" : (avail ? "outdated" : "ok"));
-                }));
+                    win.Dispatcher.Invoke(new Action(delegate
+                    {
+                        if (isWindowClosed) return;
+                        btnCheckUpd.IsEnabled = true;
+                        txtUpdResult.Text = sum;
+                        styleUpdateBanner(!ok ? "neutral" : (avail ? "outdated" : "ok"));
+                    }));
+                }
+                catch { }
             });
         };
         btnDlUpd.Click += delegate
         {
             string ch = rbChanDev.IsChecked == true ? "dev" : "stable";
             txtUpdResult.Text = "Lade update.sb herunter...";
+            btnDlUpd.IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string dlVer; string sum;
-                bool ok = ch == "dev"
-                    ? HandleGetUpdateDevChannel(working.Language, true, false, out dlVer, out sum, false)
-                    : HandleGetUpdateStableChannel(working.Language, true, false, false, false, out dlVer, out sum);
-                win.Dispatcher.Invoke(new Action(delegate
+                string dlVer = ""; string sum = ""; bool ok = false;
+                try
                 {
-                    if (isWindowClosed) return;
-                    txtUpdResult.Text = sum;
-                    txtStatus.Text = ok ? ("✅ Update geladen: " + dlVer) : "⚠️ Update-Download fehlgeschlagen.";
-                }));
+                    ok = ch == "dev"
+                        ? HandleGetUpdateDevChannel(working.Language, true, false, out dlVer, out sum, false)
+                        : HandleGetUpdateStableChannel(working.Language, true, false, false, false, out dlVer, out sum);
+                }
+                catch (Exception ex) { sum = SanitizeLogText(ex.Message); }
+                if (isWindowClosed) return;
+                try
+                {
+                    win.Dispatcher.Invoke(new Action(delegate
+                    {
+                        if (isWindowClosed) return;
+                        btnDlUpd.IsEnabled = true;
+                        txtUpdResult.Text = sum;
+                        setStatus(ok ? ("✅ Update geladen: " + dlVer) : "⚠️ Update-Download fehlgeschlagen.", ok ? brush(34, 197, 94) : brush(239, 68, 68));
+                    }));
+                }
+                catch { }
             });
         };
         btnRollback.Click += delegate
         {
             rbChanStable.IsChecked = true;
             txtUpdResult.Text = "Lade letztes Stable-Release für Rollback...";
+            btnRollback.IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string dlVer; string sum;
-                HandleGetUpdateStableChannel(working.Language, true, false, true, false, out dlVer, out sum);
-                win.Dispatcher.Invoke(new Action(delegate { if (!isWindowClosed) txtUpdResult.Text = sum; }));
+                string dlVer = ""; string sum = ""; bool ok = false;
+                try { ok = HandleGetUpdateStableChannel(working.Language, true, false, true, false, out dlVer, out sum); }
+                catch (Exception ex) { sum = SanitizeLogText(ex.Message); }
+                if (isWindowClosed) return;
+                try
+                {
+                    win.Dispatcher.Invoke(new Action(delegate
+                    {
+                        if (isWindowClosed) return;
+                        btnRollback.IsEnabled = true;
+                        txtUpdResult.Text = sum;
+                        setStatus(ok ? ("⏪ Rollback geladen: " + dlVer) : "⚠️ Rollback fehlgeschlagen.", ok ? brush(245, 158, 11) : brush(239, 68, 68));
+                    }));
+                }
+                catch { }
             });
         };
         btnOpenUpdDir.Click += delegate
@@ -4584,18 +5006,12 @@ public class CPHInline
         liveTimer.Start();
         win.Closed += delegate { try { liveTimer.Stop(); } catch { } };
 
-        btnClearMemory.Click += delegate { lock (StateLock) { ClearAllMemoryLocked(); } txtStatus.Text = "🧹 AI-Gesprächsverlauf gelöscht."; refreshLive(); };
-        btnResetDaily.Click += delegate { SetVar(VarDailyRequests, "0"); SetVar(VarDailyInputTokens, "0"); SetVar(VarDailyOutputTokens, "0"); txtStatus.Text = "🔄 Tageslimit-Zähler zurückgesetzt."; refreshLive(); };
+        btnClearMemory.Click += delegate { lock (StateLock) { ClearAllMemoryLocked(); } setStatus("🧹 AI-Gesprächsverlauf gelöscht.", brush(245, 158, 11)); refreshLive(); };
+        btnResetDaily.Click += delegate { SetVar(VarDailyRequests, "0"); SetVar(VarDailyInputTokens, "0"); SetVar(VarDailyOutputTokens, "0"); setStatus("🔄 Tageslimit-Zähler zurückgesetzt.", brush(34, 197, 94)); refreshLive(); };
         btnOpenPluginDir.Click += delegate { try { Directory.CreateDirectory(GetPluginRootDirectory()); Process.Start(new ProcessStartInfo(GetPluginRootDirectory()) { UseShellExecute = true }); } catch { } };
         btnOpenDataDir.Click += delegate { try { Directory.CreateDirectory(GetDataDirectory()); Process.Start(new ProcessStartInfo(GetDataDirectory()) { UseShellExecute = true }); } catch { } };
-        btnMigrateLegacy.Click += delegate
-        {
-            if (!HasLegacySettings()) { MessageBox.Show(win, "Keine alten Legacy-Einstellungen gefunden.", "Migration", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            AiConfig c = LoadConfig();
-            working.Provider = c.Provider; working.Model = c.Model; working.SystemPrompt = c.SystemPrompt;
-            working.MaxDailyRequests = c.MaxDailyRequests; working.GlobalCooldownSeconds = c.GlobalCooldownSeconds;
-            txtStatus.Text = "✅ Legacy-Werte übernommen (Speichern nicht vergessen).";
-        };
+        btnOpenBackupsDir.Click += delegate { try { Directory.CreateDirectory(GetSettingsBackupsDirectory()); Process.Start(new ProcessStartInfo(GetSettingsBackupsDirectory()) { UseShellExecute = true }); } catch { } };
+        btnOpenGitHub.Click += delegate { try { Process.Start(new ProcessStartInfo(GitHubRepoUrl) { UseShellExecute = true }); } catch { } };
 
         // Tab 6 Changelog
         string curLogMode = string.Equals(working.UpdateChannel, "stable", StringComparison.OrdinalIgnoreCase) ? "stable" : "dev";
@@ -4609,38 +5025,43 @@ public class CPHInline
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string url = mode == "dev"
-                    ? $"https://api.github.com/repos/{GitHubRepoOwner}/{GitHubRepoName}/commits?sha=dev&per_page=15"
-                    : $"https://api.github.com/repos/{GitHubRepoOwner}/{GitHubRepoName}/releases?per_page=10";
+                    ? GitHubDevCommitsListUrl
+                    : GitHubReleasesListUrl;
                 string json = null;
-                try { json = HttpGetBounded(url, "api.github.com", "application/vnd.github+json", 8000, 512 * 1024); } catch { }
-                win.Dispatcher.Invoke(new Action(delegate
+                try { json = HttpGetBounded(url, "api.github.com", "application/vnd.github+json", 8000, MaxChangelogJsonBytes); } catch { }
+                if (isWindowClosed) return;
+                try
                 {
-                    if (isWindowClosed) return;
-                    pnlChangelogList.Children.Clear();
-                    if (string.IsNullOrWhiteSpace(json)) { txtChangelogMeta.Text = "⚠️ Konnte GitHub-Changelog nicht laden."; return; }
-                    try
+                    win.Dispatcher.Invoke(new Action(delegate
                     {
-                        JArray arr = JArray.Parse(json);
-                        txtChangelogMeta.Text = arr.Count + " Einträge (" + mode + ")";
-                        for (int i = 0; i < arr.Count; i++)
+                        if (isWindowClosed) return;
+                        pnlChangelogList.Children.Clear();
+                        if (string.IsNullOrWhiteSpace(json)) { txtChangelogMeta.Text = "⚠️ Konnte GitHub-Changelog nicht laden."; return; }
+                        try
                         {
-                            JObject item = arr[i] as JObject;
-                            if (item == null) continue;
-                            string title = mode == "dev" ? (item.SelectToken("commit.message")?.ToString() ?? "").Split('\n')[0] : (item["name"]?.ToString() ?? item["tag_name"]?.ToString() ?? "");
-                            string meta = mode == "dev" ? ((item["sha"]?.ToString() ?? "").Length >= 7 ? item["sha"].ToString().Substring(0, 7) : "") : (item["tag_name"]?.ToString() ?? "");
-                            var card = new Border { Background = brush(23, 23, 30), BorderBrush = brush(50, 50, 66), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 6) };
-                            card.Child = new TextBlock { Text = "[" + meta + "]  " + title, Foreground = brush(235, 235, 245), FontSize = 12, TextWrapping = TextWrapping.Wrap };
-                            pnlChangelogList.Children.Add(card);
+                            JArray arr = JArray.Parse(json);
+                            txtChangelogMeta.Text = arr.Count + " Einträge (" + mode + ")";
+                            for (int i = 0; i < arr.Count; i++)
+                            {
+                                JObject item = arr[i] as JObject;
+                                if (item == null) continue;
+                                string title = mode == "dev" ? (item.SelectToken("commit.message")?.ToString() ?? "").Split('\n')[0] : (item["name"]?.ToString() ?? item["tag_name"]?.ToString() ?? "");
+                                string meta = mode == "dev" ? ((item["sha"]?.ToString() ?? "").Length >= 7 ? item["sha"].ToString().Substring(0, 7) : "") : (item["tag_name"]?.ToString() ?? "");
+                                var card = new Border { Background = brush(23, 23, 30), BorderBrush = brush(50, 50, 66), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 6) };
+                                card.Child = new TextBlock { Text = "[" + meta + "]  " + title, Foreground = brush(235, 235, 245), FontSize = 12, TextWrapping = TextWrapping.Wrap };
+                                pnlChangelogList.Children.Add(card);
+                            }
                         }
-                    }
-                    catch { txtChangelogMeta.Text = "⚠️ Ungültige GitHub-Antwort."; }
-                }));
+                        catch { txtChangelogMeta.Text = "⚠️ Ungültige GitHub-Antwort."; }
+                    }));
+                }
+                catch { }
             });
         };
         btnLogDev.Click += delegate { loadChangelog("dev"); };
         btnLogStable.Click += delegate { loadChangelog("stable"); };
         btnLogRefresh.Click += delegate { loadChangelog(curLogMode); };
-        btnLogOpenGitHub.Click += delegate { try { Process.Start(new ProcessStartInfo($"https://github.com/{GitHubRepoOwner}/{GitHubRepoName}") { UseShellExecute = true }); } catch { } };
+        btnLogOpenGitHub.Click += delegate { try { Process.Start(new ProcessStartInfo(GitHubRepoUrl) { UseShellExecute = true }); } catch { } };
 
         // Tab Navigation
         Action<int> selectTab = delegate(int idx)
@@ -4701,6 +5122,16 @@ public class CPHInline
             refreshLive();
         };
         bindToUi(working);
+        setStatus("Bereit  •  " + FormatChatSafePath(GetSettingsFilePath(), false), brush(34, 197, 94));
+
+        btnMigrateLegacy.Click += delegate
+        {
+            if (!HasLegacySettings()) { MessageBox.Show(win, "Keine alten Legacy-Einstellungen gefunden.", "Migration", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            ApplyLegacySettingsTo(working);
+            working.Normalize();
+            bindToUi(working);
+            setStatus("✅ Legacy-Werte übernommen (Speichern nicht vergessen).", brush(169, 112, 255));
+        };
 
         btnCancel.Click += delegate { win.Close(); };
         btnDefaults.Click += delegate
@@ -4708,6 +5139,7 @@ public class CPHInline
             if (MessageBox.Show(win, "Alle Einstellungen auf Standardwerte zurücksetzen?", "Standardwerte", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             working = AiPluginSettings.CreateDefaults();
             bindToUi(working);
+            setStatus("↺ Standardwerte geladen (noch nicht gespeichert).", brush(245, 158, 11));
         };
         btnSave.Click += delegate
         {
@@ -4743,10 +5175,11 @@ public class CPHInline
             if (SaveSettingsWithBackup(working, true))
             {
                 bindToUi(working);
-                txtStatus.Text = "✅ Gespeichert (+ Backup)  •  " + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                setStatus("✅ Gespeichert (+ Backup)  •  " + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture), brush(34, 197, 94));
             }
             else
             {
+                setStatus("❌ Fehler beim Speichern von settings.json.", brush(239, 68, 68));
                 MessageBox.Show(win, "Fehler beim Speichern von settings.json.", "Speicherfehler", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         };

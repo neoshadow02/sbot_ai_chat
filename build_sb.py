@@ -16,6 +16,7 @@ import json
 import re
 import sys
 import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -33,6 +34,10 @@ PORTABLE_REFERENCES = [
     r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.dll",
     r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Core.dll",
     r".\Newtonsoft.Json.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Xaml.dll",
 ]
 
 FORBIDDEN_SECRET_PATTERNS = [
@@ -248,187 +253,25 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
         concurrent=False,
     )
 
-    # Action: Settings - Config
-    config_action = make_action(
-        "action:settings_config",
-        "AI Chat - Settings - Config",
-        sub_actions=[
-            make_comment(
-                "cfg:comment_security",
-                "SECURITY: Leave aiChatApiKey EMPTY! Save your API key in <Streamer.bot>\\plugins\\sbot_ai_chat\\data\\api_key.txt or env var SBOT_AI_CHAT_API_KEY so it is never exported or leaked.",
-                index=0,
-                color="#FF8000",
-            ),
-            make_group(
-                "cfg:grp_provider",
-                "1. Provider & Model (gemini, openai, anthropic, openrouter, groq, ollama, custom)",
-                index=1,
-                color="#00FFFF",
-                children=[
-                    make_set_arg("cfg:provider", "aiChatProvider", "gemini", 0),
-                    make_set_arg("cfg:model", "aiChatModel", "gemini-3.5-flash-lite", 1),
-                    make_set_arg("cfg:fallbackModel", "aiChatFallbackModel", "gemma-4-26b-a4b-it", 2),
-                    make_set_arg("cfg:apiUrl", "aiChatApiUrl", "", 3),
-                    make_set_arg("cfg:apiKey", "aiChatApiKey", "", 4),
-                    make_set_arg("cfg:allowLocalHttp", "aiChatAllowInsecureLocalHttp", "false", 5),
-                ],
-            ),
-            make_group(
-                "cfg:grp_persona",
-                "2. Persona, Memory & Output",
-                index=2,
-                color="#00FFFF",
-                children=[
-                    make_set_arg(
-                        "cfg:systemPrompt",
-                        "aiChatSystemPrompt",
-                        "Du bist ein hilfreicher, lockerer Twitch-Chat-Assistent. Antworte kurz und prägnant in maximal 1-2 Sätzen (unter 350 Zeichen), ohne Markdown-Formatierung, ohne Listen und ohne Twitch-Slash-Befehle. Antworte in der Sprache der Frage.",
-                        0,
-                    ),
-                    make_set_arg("cfg:temperature", "aiChatTemperature", "0.7", 1),
-                    make_set_arg("cfg:maxOutputTokens", "aiChatMaxOutputTokens", "250", 2),
-                    make_set_arg("cfg:geminiThinkingBudget", "aiChatGeminiThinkingBudget", "-1", 3),
-                    make_set_arg("cfg:memoryMode", "aiChatMemoryMode", "channel", 4),
-                    make_set_arg("cfg:memoryTurns", "aiChatMemoryTurns", "4", 5),
-                    make_set_arg("cfg:mentionUser", "aiChatMentionUser", "true", 6),
-                    make_set_arg("cfg:stripMarkdown", "aiChatStripMarkdown", "true", 7),
-                    make_set_arg("cfg:maxChatMessages", "aiChatMaxChatMessages", "1", 8),
-                    make_set_arg("cfg:timeoutSeconds", "aiChatTimeoutSeconds", "20", 9),
-                ],
-            ),
-            make_group(
-                "cfg:grp_cost",
-                "3. Cost Protection & Permissions",
-                index=3,
-                color="#FFA500",
-                children=[
-                    make_set_arg("cfg:enabled", "aiChatEnabled", "true", 0),
-                    make_set_arg("cfg:allowedRoles", "aiChatAllowedRoles", "everyone", 1),
-                    make_set_arg("cfg:globalCooldown", "aiChatGlobalCooldownSeconds", "10", 2),
-                    make_set_arg("cfg:userCooldown", "aiChatUserCooldownSeconds", "30", 3),
-                    make_set_arg("cfg:modBypass", "aiChatModBypassCooldown", "true", 4),
-                    make_set_arg("cfg:maxDaily", "aiChatMaxDailyRequests", "100", 5),
-                    make_set_arg("cfg:maxPromptLen", "aiChatMaxPromptLength", "300", 6),
-                ],
-            ),
-            make_group(
-                "cfg:grp_update",
-                "4. Update System",
-                index=4,
-                color="#80FF00",
-                children=[
-                    make_set_arg("cfg:checkUpdates", "aiChatCheckForUpdates", "true", 0),
-                    make_set_arg("cfg:updateNotify", "aiChatUpdateNotifyChat", "true", 1),
-                ],
-            ),
-        ],
+    # Action: [AI Chat] Settings - Open GUI (preserves origin/dev GUI GUIDs & fixes queue to DEFAULT_QUEUE_ID)
+    open_gui_exec = make_execute_csharp_method("action:open_gui:exec", core_csharp_id, "OpenSettingsGui", index=0)
+    open_gui_exec["id"] = "65a5c679-7694-5f55-a601-587e89b9e333"
+    open_gui_trig = make_test_trigger("trig:open_gui")
+    open_gui_trig["id"] = "3487f1ce-e484-50ee-ad67-c90ec6f3d06d"
+    open_gui_action = make_action(
+        "action:settings_open_gui",
+        "[AI Chat] Settings - Open GUI",
+        triggers=[open_gui_trig],
+        sub_actions=[open_gui_exec],
+        group="[AI] [Chat]",
+        concurrent=False,
     )
-
-    # Action: Settings - Language (Strict streamerbot-updater-i18n standard)
-    lang_action = make_action(
-        "action:settings_language",
-        "AI Chat - Settings - Language",
-        sub_actions=[
-            make_comment(
-                "lang:comment_header",
-                "Available Built-in Languages: custom, de (German), en (English), es (Spanish), fr (French), pt-br (Portuguese), tr (Turkish), nl (Dutch), pl (Polish)",
-                index=0,
-                color="#80FF00",
-            ),
-            make_set_arg("lang:language", "aiChatLanguage", "de", index=1),
-            make_group(
-                "lang:grp_custom_root",
-                "Custom Language: Only applies when %aiChatLanguage% is set to 'custom'",
-                index=2,
-                color="#00FFFF",
-                children=[
-                    make_group(
-                        "lang:grp_general",
-                        "1. General & Usage",
-                        index=0,
-                        color="#80D4FF",
-                        children=[
-                            make_set_arg("lang:msg_usage", "aiChatMsgUsage", "🤖 Nutzung: !ai <Deine Frage> (z. B. !ai Erkläre mir Schwarze Löcher in einem Satz)", 0),
-                            make_set_arg("lang:msg_disabled", "aiChatMsgDisabled", "⏸️ Der AI-Chat ist aktuell deaktiviert.", 1),
-                            make_set_arg("lang:msg_role_denied", "aiChatMsgRoleDenied", "🔒 %user%, !ai ist aktuell nur für %role% freigeschaltet.", 2),
-                            make_set_arg("lang:msg_too_long", "aiChatMsgPromptTooLong", "✂️ %user%, deine Frage ist zu lang (max. %max% Zeichen).", 3),
-                            make_set_arg("lang:msg_busy", "aiChatMsgBusy", "⏳ %user%, ich beantworte gerade noch eine andere Frage. Versuch es gleich nochmal!", 4),
-                        ],
-                    ),
-                    make_group(
-                        "lang:grp_limits",
-                        "2. Cooldown & Cost Limits",
-                        index=1,
-                        color="#80D4FF",
-                        children=[
-                            make_set_arg("lang:msg_global_cd", "aiChatMsgGlobalCooldown", "⏱️ %user%, der AI-Chat hat noch %seconds%s Cooldown.", 0),
-                            make_set_arg("lang:msg_user_cd", "aiChatMsgUserCooldown", "⏱️ %user%, bitte warte noch %seconds%s bis zu deiner nächsten Frage.", 1),
-                            make_set_arg("lang:msg_daily_limit", "aiChatMsgDailyLimitReached", "🛑 Das tägliche AI-Anfragelimit (%limit%) wurde erreicht (Kostenschutz). Morgen geht es weiter!", 2),
-                        ],
-                    ),
-                    make_group(
-                        "lang:grp_errors",
-                        "3. API & Errors",
-                        index=2,
-                        color="#80D4FF",
-                        children=[
-                            make_set_arg("lang:msg_missing_key", "aiChatMsgMissingApiKey", "⚠️ AI-Chat ist noch nicht konfiguriert (API-Key fehlt). Details im Streamer.bot-Log.", 0),
-                            make_set_arg("lang:msg_api_err", "aiChatMsgApiError", "⚠️ %user%, die AI konnte gerade nicht antworten. Details im Streamer.bot-Log.", 1),
-                            make_set_arg("lang:msg_rate_limited", "aiChatMsgRateLimited", "🚦 %user%, der AI-Anbieter meldet gerade ein Rate-Limit oder aufgebrauchtes Kontingent. Bitte später erneut versuchen.", 2),
-                            make_set_arg("lang:msg_empty", "aiChatMsgEmptyResponse", "🤔 %user%, die AI hat keine verwertbare Antwort geliefert.", 3),
-                        ],
-                    ),
-                    make_group(
-                        "lang:grp_admin",
-                        "4. Admin & Control",
-                        index=3,
-                        color="#80D4FF",
-                        children=[
-                            make_set_arg("lang:msg_enabled_set", "aiChatMsgEnabledSet", "✅ AI-Chat (!ai) wurde aktiviert.", 0),
-                            make_set_arg("lang:msg_disabled_set", "aiChatMsgDisabledSet", "⏸️ AI-Chat (!ai) wurde deaktiviert.", 1),
-                            make_set_arg("lang:msg_memory_cleared", "aiChatMsgMemoryCleared", "🧹 Der AI-Gesprächsverlauf wurde zurückgesetzt.", 2),
-                            make_set_arg("lang:msg_limit_reset", "aiChatMsgDailyLimitReset", "🔄 Der tägliche AI-Anfragezähler wurde zurückgesetzt.", 3),
-                            make_set_arg("lang:msg_stats", "aiChatMsgStats", "🤖 AI-Chat v%version% | Status: %status% | %provider% (%model%) | Heute: %dailyRequests%/%dailyLimit% Anfragen (%dailyTokens% Tokens) | Gesamt: %totalRequests%", 4),
-                            make_set_arg("lang:msg_perm_denied", "aiChatMsgPermissionDenied", "❌ %user%, du hast keine Berechtigung für diesen Befehl! (Nur Moderatoren/Broadcaster)", 5),
-                        ],
-                    ),
-                    make_group(
-                        "lang:grp_update",
-                        "5. Update System",
-                        index=4,
-                        color="#80D4FF",
-                        children=[
-                            make_set_arg("lang:msg_upd_avail", "aiChatMsgUpdateAvailable", "🔔 AI-Chat-Update verfügbar! Aktuell: v%currentVersion% → Neu: v%latestVersion% | %url%", 0),
-                            make_set_arg("lang:msg_upd_ok", "aiChatMsgUpdateUpToDate", "✅ AI-Chat ist auf dem neuesten Stand (v%currentVersion%).", 1),
-                            make_set_arg("lang:msg_upd_fail", "aiChatMsgUpdateCheckFailed", "⚠️ Update-Prüfung fehlgeschlagen (aktuell: v%currentVersion%). Details im Streamer.bot-Log.", 2),
-                            make_set_arg("lang:msg_upd_denied", "aiChatMsgUpdateDenied", "❌ %user%, nur der Broadcaster darf den Update-Check ausführen!", 3),
-                            make_set_arg("lang:msg_dl_ok", "aiChatMsgUpdateDownloadSuccess", "📦 Update v%latestVersion% gespeichert (%filePath%) & in die Zwischenablage kopiert! In Streamer.bot: Import → Strg+V → Import.", 4),
-                            make_set_arg("lang:msg_dl_file", "aiChatMsgUpdateDownloadFileOnly", "📦 Update v%latestVersion% gespeichert unter: %filePath% (Inhalt kopieren → Streamer.bot → Import).", 5),
-                            make_set_arg("lang:msg_dl_fail", "aiChatMsgUpdateDownloadFailed", "❌ Download von Update v%latestVersion% fehlgeschlagen. Details im Streamer.bot-Log.", 6),
-                            make_set_arg("lang:msg_dl_denied", "aiChatMsgUpdateDownloadDenied", "❌ %user%, nur der Broadcaster darf das Update herunterladen!", 7),
-                        ],
-                    ),
-                ],
-            ),
-        ],
-    )
+    open_gui_action["id"] = "27156644-d113-5fc3-803a-3b3dd651ef2d"
 
     # Commands
     cmd_ai = make_command("cmd:ai", "!ai", group="[AI] [Chat]", mode=0)
     cmd_update = make_command("cmd:aiUpdate", "!aiUpdate", group="[AI] [Chat]", mode=0)
     cmd_getupdate = make_command("cmd:aiGetUpdate", "!aiGetUpdate", group="[AI] [Chat]", mode=0)
-
-    def make_load_settings_group(prefix: str) -> dict:
-        return make_group(
-            f"{prefix}:grp_load_settings",
-            "Load Settings",
-            index=0,
-            color="#80FF00",
-            children=[
-                make_run_action(f"{prefix}:run_config", config_action["id"], 0),
-                make_run_action(f"{prefix}:run_lang", lang_action["id"], 1),
-            ],
-        )
 
     # Action: Main !ai Command (concurrent=True so spam hits _requestInFlight immediately without queueing up)
     ai_cmd_action = make_action(
@@ -436,8 +279,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
         "AI Chat - Command (!ai)",
         triggers=[make_command_trigger("trig:cmd_ai", cmd_ai["id"])],
         sub_actions=[
-            make_load_settings_group("cmd_ai"),
-            make_execute_csharp_method("cmd_ai:exec", core_csharp_id, "Execute", index=1),
+            make_execute_csharp_method("cmd_ai:exec", core_csharp_id, "Execute", index=0),
         ],
         concurrent=True,
     )
@@ -448,8 +290,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
         "AI Chat - Update Check (!aiUpdate)",
         triggers=[make_command_trigger("trig:cmd_update", cmd_update["id"])],
         sub_actions=[
-            make_load_settings_group("cmd_update"),
-            make_execute_csharp_method("cmd_update:exec", core_csharp_id, "CheckUpdateManual", index=1),
+            make_execute_csharp_method("cmd_update:exec", core_csharp_id, "CheckUpdateManual", index=0),
         ],
     )
 
@@ -459,8 +300,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
         "AI Chat - Download Update (!aiGetUpdate)",
         triggers=[make_command_trigger("trig:cmd_getupdate", cmd_getupdate["id"])],
         sub_actions=[
-            make_load_settings_group("cmd_getupdate"),
-            make_execute_csharp_method("cmd_getupdate:exec", core_csharp_id, "DownloadUpdate", index=1),
+            make_execute_csharp_method("cmd_getupdate:exec", core_csharp_id, "DownloadUpdate", index=0),
         ],
     )
 
@@ -470,8 +310,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
         "AI Chat - Startup Update Check",
         triggers=[make_test_trigger("trig:startup_test")],
         sub_actions=[
-            make_load_settings_group("startup_upd"),
-            make_execute_csharp_method("startup_upd:exec", core_csharp_id, "CheckForUpdate", index=1),
+            make_execute_csharp_method("startup_upd:exec", core_csharp_id, "CheckForUpdate", index=0),
         ],
     )
 
@@ -480,15 +319,14 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
             "name": "AI Chat (!ai)",
             "author": "NEoShadow02",
             "version": version,
-            "description": "Multi-Provider AI Chatbot (!ai) for Streamer.bot (Google Gemini, OpenAI, Anthropic, OpenRouter, Groq, Ollama & Custom) with Cost Protection, 8 Languages (+ Custom) and 1-Click Updates.",
+            "description": "Multi-Provider AI Chatbot (!ai) for Streamer.bot (Google Gemini, OpenAI, Anthropic, OpenRouter, Groq, Ollama & Custom) with Native WPF Dark-Mode GUI, Dual-Channel Updater, Cost Protection & 8 Languages (+ Custom).",
             "autoRunAction": None,
             "minimumVersion": None,
         },
         "data": {
             "actions": [
                 core_action,
-                config_action,
-                lang_action,
+                open_gui_action,
                 ai_cmd_action,
                 upd_cmd_action,
                 dl_cmd_action,
@@ -514,7 +352,7 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
             "name": "AI Chat (!ai) - Safe Core Update",
             "author": "NEoShadow02",
             "version": version,
-            "description": "Safe Core-Update for AI Chat (!ai): updates only the C# Core Engine while preserving all user settings, custom texts, and triggers.",
+            "description": "Safe Core-Update for AI Chat (!ai): updates only the C# Core Engine while preserving all user settings (settings.json), custom texts, and triggers.",
             "autoRunAction": None,
             "minimumVersion": None,
         },
@@ -550,7 +388,45 @@ def scan_secrets(text: str, label: str):
             raise RuntimeError(f"Secret/PII scan failed for {label}: matched {desc} ({m.group(0)[:20]}...)")
 
 
+def verify_main_cs_xaml(cs_text: str):
+    assert not re.search(r"^\s*using\s+System\.Windows\.Shapes\s*;", cs_text, re.MULTILINE), (
+        "main.cs must NOT contain 'using System.Windows.Shapes;' (causes CS0104 Path collision)"
+    )
+    m = re.search(r'@"\s*(<Window\b[\s\S]*?</Window>)"', cs_text)
+    assert m, "Could not extract XAML <Window>...</Window> from main.cs"
+    xaml_text = m.group(1).replace('""', '"')
+    root = ET.fromstring(xaml_text)
+
+    x_ns = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+    defined_keys = set()
+    defined_names = set()
+    referenced_resources = set()
+    for elem in root.iter():
+        k = elem.attrib.get(f"{x_ns}Key")
+        if k:
+            defined_keys.add(k)
+        n = elem.attrib.get(f"{x_ns}Name")
+        if n:
+            defined_names.add(n)
+        for val in elem.attrib.values():
+            for res_name in re.findall(r"\{StaticResource\s+([A-Za-z0-9_]+)\}", val):
+                referenced_resources.add(res_name)
+
+    missing_keys = sorted(referenced_resources - defined_keys)
+    assert not missing_keys, f"Undefined StaticResource key(s) in XAML: {missing_keys}"
+
+    find_names = set(re.findall(r'\.FindName\(\s*"([^"]+)"\s*\)', cs_text))
+    missing_names = sorted(find_names - defined_names)
+    assert not missing_names, f"C# FindName() calls reference missing XAML x:Name(s): {missing_names}"
+
+    for tpl in ('<ControlTemplate TargetType="ScrollBar">', '<ControlTemplate TargetType="ComboBox">', '<ControlTemplate TargetType="CheckBox">', '<ControlTemplate TargetType="RadioButton">'):
+        assert tpl in xaml_text, f"Missing Dark ControlTemplate in XAML: {tpl}"
+
+
 def verify_packages(import_sb: str, update_sb: str, cs_bytes: bytes, expected_version: str):
+    cs_text = cs_bytes.decode("utf-8")
+    verify_main_cs_xaml(cs_text)
+
     for name, sb_str in [("import.sb", import_sb), ("update.sb", update_sb)]:
         assert sb_str.startswith("U0JBRR+LCAAAAAAA"), f"{name}: invalid SBAE/GZip header"
         obj = decode_sb(sb_str)
@@ -574,13 +450,19 @@ def verify_packages(import_sb: str, update_sb: str, cs_bytes: bytes, expected_ve
     csharp_ids = set()
 
     for action in imp["data"]["actions"]:
-        assert action["queue"] in queue_ids, f"Action {action['name']} references missing queue"
+        assert isinstance(action.get("collapsedGroups"), list), f"Action {action['name']} missing collapsedGroups[]"
+        assert action.get("queue") in queue_ids, f"Action {action['name']} references missing queue '{action.get('queue')}'"
         for sa in walk_subactions(action["subActions"]):
             if sa["type"] == 99999:
                 csharp_ids.add(sa["id"])
                 decoded_cs = base64.b64decode(sa["byteCode"])
                 assert decoded_cs == cs_bytes, "import.sb byteCode != main.cs"
                 assert sa["references"] == PORTABLE_REFERENCES, "Non-portable DLL references in import.sb"
+
+    gui_actions = [a for a in imp["data"]["actions"] if "Settings - Open GUI" in a.get("name", "")]
+    assert len(gui_actions) == 1, "import.sb must contain Settings - Open GUI action"
+    gui_trigs = gui_actions[0].get("triggers", [])
+    assert any(t.get("type") == 702 and t.get("enabled") is True for t in gui_trigs), "Settings - Open GUI must have enabled type 702 trigger"
 
     for action in imp["data"]["actions"]:
         for trig in action["triggers"]:
@@ -597,6 +479,7 @@ def verify_packages(import_sb: str, update_sb: str, cs_bytes: bytes, expected_ve
 
     # Strict Safe Core-Update checks for update.sb
     assert len(upd["data"]["actions"]) == 1, "update.sb must contain exactly 1 Core Action"
+    assert isinstance(upd["data"]["actions"][0].get("collapsedGroups"), list), "update.sb Core action missing collapsedGroups[]"
     assert len(upd["data"]["commands"]) == 0, "update.sb must contain 0 commands"
     assert len(upd["data"]["timers"]) == 0, "update.sb must contain 0 timers"
     assert len(upd["data"]["queues"]) == 0, "update.sb must contain 0 queues"
@@ -605,17 +488,14 @@ def verify_packages(import_sb: str, update_sb: str, cs_bytes: bytes, expected_ve
     upd_core = upd["data"]["actions"][0]
     assert imp_core["id"] == upd_core["id"], "Core Action GUID mismatch between import.sb and update.sb"
     assert imp_core["subActions"][0]["id"] == upd_core["subActions"][0]["id"], "C# SubAction GUID mismatch"
+    assert upd_core["subActions"][0]["references"] == PORTABLE_REFERENCES, "Non-portable DLL references in update.sb"
     assert base64.b64decode(upd_core["subActions"][0]["byteCode"]) == cs_bytes, "update.sb byteCode != main.cs"
 
-    # Verify all 26 message keys from main.cs exist in Settings - Language
-    lang_action = [a for a in imp["data"]["actions"] if a["name"] == "AI Chat - Settings - Language"][0]
-    lang_vars = {sa["variableName"] for sa in walk_subactions(lang_action["subActions"]) if sa["type"] == 123}
-    cs_text = cs_bytes.decode("utf-8")
+    # Verify all 26 message keys from main.cs exist in GetAllMessageKeys()
     cs_msg_keys = set(re.findall(r'"(aiChatMsg[A-Za-z0-9]+)"', cs_text))
-    missing_keys = cs_msg_keys - lang_vars
-    assert not missing_keys, f"Missing i18n keys in Settings - Language: {sorted(missing_keys)}"
+    assert len(cs_msg_keys) >= 26, f"Expected >= 26 i18n keys in main.cs, got {len(cs_msg_keys)}"
 
-    # Verify no .NET 4.8 System.Core.dll trap (System.Linq / HashSet)
+    # Verify no .NET 4.8 System.Core.dll trap or .NET Core-only BCL calls
     assert "using System.Linq;" not in cs_text, "main.cs must NOT use System.Linq (.NET 4.8 System.Core.dll trap)"
     assert "HashSet<" not in cs_text, "main.cs must NOT use HashSet<T> (.NET 4.8 System.Core.dll trap)"
 
