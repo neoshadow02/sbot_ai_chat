@@ -3710,6 +3710,7 @@ public class CPHInline
         public string UpdateChannel { get; set; } = "dev";
         public bool CheckForUpdates { get; set; } = true;
         public bool UpdateNotifyChat { get; set; } = true;
+        public bool DebugMode { get; set; } = false;
         public Dictionary<string, string> CustomMessages { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public static AiPluginSettings CreateDefaults()
@@ -4624,31 +4625,67 @@ public class CPHInline
 
       <!-- TAB 5: SYSTEM & STATUS -->
       <Grid x:Name=""TabPanel4"" Visibility=""Collapsed"">
-        <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""16""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width=""*""/>
+          <ColumnDefinition Width=""16""/>
+          <ColumnDefinition Width=""*""/>
+        </Grid.ColumnDefinitions>
+
         <Border Grid.Column=""0"" Style=""{StaticResource CardStyle}"">
-          <StackPanel>
-            <DockPanel Margin=""0,0,0,8"">
-              <TextBlock Text=""📊 LIVE-STATUS &amp; NUTZUNG"" Style=""{StaticResource CardTitleStyle}"" Margin=""0""/>
-              <TextBlock x:Name=""TxtLiveBadge"" DockPanel.Dock=""Right"" Text=""🟢 BEREIT"" FontWeight=""Bold"" Foreground=""#4ADE80"" HorizontalAlignment=""Right""/>
-            </DockPanel>
-            <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
-            <Border Background=""#17171E"" BorderBrush=""#323242"" BorderThickness=""1"" CornerRadius=""6"" Padding=""12,10"" Margin=""0,0,0,12"">
-              <TextBlock x:Name=""TxtLiveBox"" FontFamily=""Consolas"" FontSize=""12"" Foreground=""#DCDCEB"" TextWrapping=""Wrap"" LineHeight=""20""/>
-            </Border>
-            <Button x:Name=""BtnClearMemory"" Content=""🧹 AI-Gesprächsverlauf löschen"" Style=""{StaticResource AmberButton}"" Margin=""0,0,0,8""/>
-            <Button x:Name=""BtnResetDaily"" Content=""🔄 Tageslimit-Zähler zurücksetzen"" Style=""{StaticResource DarkButton}""/>
-          </StackPanel>
+          <DockPanel LastChildFill=""False"">
+            <StackPanel DockPanel.Dock=""Top"">
+              <DockPanel Margin=""0,0,0,8"">
+                <TextBlock Text=""📡 LIVE-STATUS &amp; WARTUNG (1s AUTO-REFRESH)"" Foreground=""#D7C2FF"" FontWeight=""Bold"" FontSize=""12.5"" VerticalAlignment=""Center""/>
+                <StackPanel DockPanel.Dock=""Right"" Orientation=""Horizontal"" HorizontalAlignment=""Right"" VerticalAlignment=""Center"">
+                  <Ellipse x:Name=""EllLiveDot"" Width=""8"" Height=""8"" Fill=""#22C55E"" Margin=""0,0,6,0""/>
+                  <TextBlock x:Name=""TxtLiveBadge"" Text=""BEREIT"" Foreground=""#4ADE80"" FontSize=""11.5"" FontWeight=""Bold""/>
+                </StackPanel>
+              </DockPanel>
+              <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
+
+              <Border Background=""#17171E"" BorderBrush=""#3E3E54"" BorderThickness=""1"" CornerRadius=""6"" Padding=""12,10"" Margin=""0,0,0,14"">
+                <TextBlock x:Name=""TxtLiveBox"" Foreground=""#E8E8F4"" FontSize=""12.5"" TextWrapping=""Wrap"" LineHeight=""20""/>
+              </Border>
+
+              <Grid Margin=""0,0,0,9"">
+                <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/> <ColumnDefinition Width=""10""/> <ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+                <Button x:Name=""BtnClearMemory"" Grid.Column=""0"" Content=""🧹 AI-Verlauf löschen"" Style=""{StaticResource AmberButton}""/>
+                <Button x:Name=""BtnResetDaily"" Grid.Column=""2"" Content=""🔄 Tageslimit zurücksetzen"" Style=""{StaticResource DarkButton}""/>
+              </Grid>
+              <Button x:Name=""BtnReloadSettings"" Content=""🔄 settings.json von Disk neu laden"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,9""/>
+              <Button x:Name=""BtnOpenGitHub"" Content=""🌐 GitHub-Repository öffnen"" Style=""{StaticResource DarkButton}""/>
+            </StackPanel>
+
+            <TextBlock DockPanel.Dock=""Bottom"" Text=""Hinweis: Änderungen werden nach Klick auf „Speichern“ sofort von allen laufenden Actions übernommen."" Style=""{StaticResource HintStyle}""/>
+          </DockPanel>
         </Border>
+
         <Border Grid.Column=""2"" Style=""{StaticResource CardStyle}"">
-          <StackPanel>
-            <TextBlock Text=""📁 PLUGIN-ORDNER &amp; WARTUNG"" Style=""{StaticResource CardTitleStyle}""/>
-            <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
-            <Button x:Name=""BtnOpenPluginDir"" Content=""📂 Plugin-Ordner öffnen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
-            <Button x:Name=""BtnOpenDataDir"" Content=""📂 Daten-Ordner öffnen (settings.json / api_key.txt)"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
-            <Button x:Name=""BtnOpenBackupsDir"" Content=""📂 Backup-Ordner öffnen (Auto-Backups)"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
-            <Button x:Name=""BtnMigrateLegacy"" Content=""🔄 Legacy-Variablen prüfen &amp; migrieren"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
-            <Button x:Name=""BtnOpenGitHub"" Content=""🌐 GitHub-Repository öffnen"" Style=""{StaticResource DarkButton}""/>
-          </StackPanel>
+          <DockPanel LastChildFill=""False"">
+            <StackPanel DockPanel.Dock=""Top"">
+              <TextBlock Text=""🛠️ DIAGNOSE, DEBUG &amp; ABLAGE"" Style=""{StaticResource CardTitleStyle}""/>
+              <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
+
+              <CheckBox x:Name=""ChkDebug"" Content=""Erweitertes Debug-Logging im Streamer.bot-Log aktivieren"" Margin=""0,0,0,14""/>
+
+              <Border Background=""#17171E"" BorderBrush=""#3E3E54"" BorderThickness=""1"" CornerRadius=""6"" Padding=""12,10"" Margin=""0,0,0,14"">
+                <TextBlock Text=""💾 Einheitliche Plugin-Ablagestruktur:&#10;• settings.json: plugins\sbot_ai_chat\data\settings.json&#10;• Auto-Backups: plugins\sbot_ai_chat\data\backups\ (letzte 10)&#10;• AI API-Key: plugins\sbot_ai_chat\data\api_key.txt&#10;• GitHub Token: plugins\sbot_ai_chat\data\github_token.txt&#10;• Updates: plugins\sbot_ai_chat\updates\&lt;ver|dev-sha&gt;\"" Style=""{StaticResource HintStyle}"" LineHeight=""18""/>
+              </Border>
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock=""Bottom"">
+              <Grid Margin=""0,0,0,8"">
+                <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/> <ColumnDefinition Width=""10""/> <ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+                <Button x:Name=""BtnOpenPluginDir"" Grid.Column=""0"" Content=""📂 Plugin-Ordner"" Style=""{StaticResource DarkButton}""/>
+                <Button x:Name=""BtnOpenDataDir"" Grid.Column=""2"" Content=""📁 Data-Ordner"" Style=""{StaticResource DarkButton}""/>
+              </Grid>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/> <ColumnDefinition Width=""10""/> <ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+                <Button x:Name=""BtnOpenBackupsDir"" Grid.Column=""0"" Content=""🗂️ Backups-Ordner"" Style=""{StaticResource DarkButton}""/>
+                <Button x:Name=""BtnMigrateLegacy"" Grid.Column=""2"" Content=""📋 Legacy-Migration"" Style=""{StaticResource AmberButton}""/>
+              </Grid>
+            </StackPanel>
+          </DockPanel>
         </Border>
       </Grid>
 
