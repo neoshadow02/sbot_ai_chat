@@ -337,8 +337,8 @@ KI-APIs werden **nicht** über normale Endkunden-Abos (wie *ChatGPT Plus*, *Goog
 | **`!ai reset`** *(oder `clear`)* | Mod / Broadcaster | Löscht den gesamten gespeicherten Gesprächsverlauf (Memory). |
 | **`!ai stats`** *(oder `status`)* | Mod / Broadcaster | Zeigt Version, Status (ON/OFF), Provider, Modell, heutige Anfragen/Limit & verbrauchte Tokens. |
 | **`!ai resetlimit`** | **Nur Broadcaster** | Setzt den täglichen Anfrage- und Tokenzähler manuell auf 0 zurück. |
-| **`!aiUpdate [stable|dev]`** *(oder `!ai update`)* | **Nur Broadcaster** | Prüft sofort auf ein neues Update im gewählten Channel (15s Cooldown). |
-| **`!aiGetUpdate [force] [full] [stable|dev]`** *(oder `!ai getupdate`)* | **Nur Broadcaster** | Lädt das neueste **Safe Core-Update (`update.sb`)** (mit `full`: komplette `import.sb`; mit `stable` inkl. **Rollback**) herunter & kopiert es in die Zwischenablage. |
+| **`!aiUpdate [stable\|dev]`** *(oder `!ai update`)* | **Nur Broadcaster** | Prüft sofort auf ein neues Update im gewählten Channel (15s Cooldown). |
+| **`!aiGetUpdate [force] [full] [stable\|dev]`** *(oder `!ai getupdate`)* | **Nur Broadcaster** | Lädt das neueste **Safe Core-Update (`update.sb`)** (mit `full`: komplette `import.sb`; mit `stable` inkl. **Rollback**) herunter & kopiert es in die Zwischenablage. |
 
 > [!TIP]
 > **Keine Fehltrigger bei normalen Fragen:** Mehrwort-Fragen wie `!ai reset my router` oder `!ai status von Windows` werden automatisch als normale AI-Frage behandelt – nur exakte Subcommands lösen Admin-Aktionen aus.
