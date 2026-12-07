@@ -160,7 +160,7 @@ def make_execute_csharp_method(key: str, execute_code_id: str, method: str, inde
     }
 
 
-def make_command(key: str, command_text: str, group: str = "[AI] [Chat]", mode: int = 0) -> dict:
+def make_command(key: str, command_text: str, group: str = "[sbot_ai_chat] AI Chat", mode: int = 0) -> dict:
     return {
         "id": gid(key),
         "name": command_text,
@@ -206,7 +206,7 @@ def make_test_trigger(key: str) -> dict:
     }
 
 
-def make_action(key: str, name: str, sub_actions: list, triggers: list = None, group: str = "[AI] [Chat]", concurrent: bool = False) -> dict:
+def make_action(key: str, name: str, sub_actions: list, triggers: list = None, group: str = "[sbot_ai_chat] AI Chat - Core", concurrent: bool = False) -> dict:
     return {
         "id": gid(key),
         "queue": DEFAULT_QUEUE_ID,
@@ -246,72 +246,76 @@ def build_packages(cs_bytes: bytes, version: str) -> tuple:
     core_csharp_id = core_csharp_sub["id"]
     core_action = make_action(
         "action:core",
-        "AI Chat - Core",
+        "[AI Chat] - Core - Main Engine",
         sub_actions=[core_csharp_sub],
         triggers=[],
-        group="[AI] [Chat]",
+        group="[sbot_ai_chat] AI Chat - Core",
         concurrent=False,
     )
 
-    # Action: [AI Chat] Settings - Open GUI (preserves origin/dev GUI GUIDs & fixes queue to DEFAULT_QUEUE_ID)
+    # Action: [AI Chat] - Settings GUI - Open GUI (preserves origin/dev GUI GUIDs & fixes queue to DEFAULT_QUEUE_ID)
     open_gui_exec = make_execute_csharp_method("action:open_gui:exec", core_csharp_id, "OpenSettingsGui", index=0)
     open_gui_exec["id"] = "65a5c679-7694-5f55-a601-587e89b9e333"
     open_gui_trig = make_test_trigger("trig:open_gui")
     open_gui_trig["id"] = "3487f1ce-e484-50ee-ad67-c90ec6f3d06d"
     open_gui_action = make_action(
         "action:settings_open_gui",
-        "[AI Chat] Settings - Open GUI",
+        "[AI Chat] - Settings GUI - Open GUI",
         triggers=[open_gui_trig],
         sub_actions=[open_gui_exec],
-        group="[AI] [Chat]",
+        group="[sbot_ai_chat] AI Chat - Settings GUI",
         concurrent=False,
     )
     open_gui_action["id"] = "27156644-d113-5fc3-803a-3b3dd651ef2d"
 
     # Commands
-    cmd_ai = make_command("cmd:ai", "!ai", group="[AI] [Chat]", mode=0)
-    cmd_update = make_command("cmd:aiUpdate", "!aiUpdate", group="[AI] [Chat]", mode=0)
-    cmd_getupdate = make_command("cmd:aiGetUpdate", "!aiGetUpdate", group="[AI] [Chat]", mode=0)
+    cmd_ai = make_command("cmd:ai", "!ai", group="[sbot_ai_chat] AI Chat", mode=0)
+    cmd_update = make_command("cmd:aiUpdate", "!aiUpdate", group="[sbot_ai_chat] AI Chat", mode=0)
+    cmd_getupdate = make_command("cmd:aiGetUpdate", "!aiGetUpdate", group="[sbot_ai_chat] AI Chat", mode=0)
 
     # Action: Main !ai Command (concurrent=True so spam hits _requestInFlight immediately without queueing up)
     ai_cmd_action = make_action(
         "action:cmd_ai",
-        "AI Chat - Command (!ai)",
+        "[AI Chat] - Command (!ai)",
         triggers=[make_command_trigger("trig:cmd_ai", cmd_ai["id"])],
         sub_actions=[
             make_execute_csharp_method("cmd_ai:exec", core_csharp_id, "Execute", index=0),
         ],
+        group="[sbot_ai_chat] AI Chat - Commands",
         concurrent=True,
     )
 
     # Action: Manual Update Check (!aiUpdate)
     upd_cmd_action = make_action(
         "action:cmd_update",
-        "AI Chat - Update Check (!aiUpdate)",
+        "[AI Chat] - Core - Update Check (!aiUpdate)",
         triggers=[make_command_trigger("trig:cmd_update", cmd_update["id"])],
         sub_actions=[
             make_execute_csharp_method("cmd_update:exec", core_csharp_id, "CheckUpdateManual", index=0),
         ],
+        group="[sbot_ai_chat] AI Chat - Core",
     )
 
     # Action: 1-Click Update Download (!aiGetUpdate)
     dl_cmd_action = make_action(
         "action:cmd_getupdate",
-        "AI Chat - Download Update (!aiGetUpdate)",
+        "[AI Chat] - Core - Update Download (!aiGetUpdate)",
         triggers=[make_command_trigger("trig:cmd_getupdate", cmd_getupdate["id"])],
         sub_actions=[
             make_execute_csharp_method("cmd_getupdate:exec", core_csharp_id, "DownloadUpdate", index=0),
         ],
+        group="[sbot_ai_chat] AI Chat - Core",
     )
 
     # Action: Optional Startup Update Check
     startup_action = make_action(
         "action:startup_update",
-        "AI Chat - Startup Update Check",
+        "[AI Chat] - Core - Startup Update Check",
         triggers=[make_test_trigger("trig:startup_test")],
         sub_actions=[
             make_execute_csharp_method("startup_upd:exec", core_csharp_id, "CheckForUpdate", index=0),
         ],
+        group="[sbot_ai_chat] AI Chat - Core",
     )
 
     full_import_obj = {
@@ -459,10 +463,10 @@ def verify_packages(import_sb: str, update_sb: str, cs_bytes: bytes, expected_ve
                 assert decoded_cs == cs_bytes, "import.sb byteCode != main.cs"
                 assert sa["references"] == PORTABLE_REFERENCES, "Non-portable DLL references in import.sb"
 
-    gui_actions = [a for a in imp["data"]["actions"] if "Settings - Open GUI" in a.get("name", "")]
-    assert len(gui_actions) == 1, "import.sb must contain Settings - Open GUI action"
+    gui_actions = [a for a in imp["data"]["actions"] if a.get("name") == "[AI Chat] - Settings GUI - Open GUI"]
+    assert len(gui_actions) == 1, "import.sb must contain '[AI Chat] - Settings GUI - Open GUI' action"
     gui_trigs = gui_actions[0].get("triggers", [])
-    assert any(t.get("type") == 702 and t.get("enabled") is True for t in gui_trigs), "Settings - Open GUI must have enabled type 702 trigger"
+    assert any(t.get("type") == 702 and t.get("enabled") is True for t in gui_trigs), "Settings GUI - Open GUI must have enabled type 702 trigger"
 
     for action in imp["data"]["actions"]:
         for trig in action["triggers"]:
