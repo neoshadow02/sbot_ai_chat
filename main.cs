@@ -4884,11 +4884,12 @@ public class CPHInline
             <StackPanel DockPanel.Dock=""Top"">
               <TextBlock Text=""🚀 UPDATE-STEUERUNG"" Style=""{StaticResource CardTitleStyle}""/>
               <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
-              <Border x:Name=""BdUpdBanner"" Background=""#17171E"" BorderBrush=""#3E3E54"" BorderThickness=""1.5"" CornerRadius=""6"" Padding=""12,10"" Margin=""0,0,0,12"">
+              <Border x:Name=""BdUpdBanner"" Background=""#2E2414"" BorderBrush=""#F59E0B"" BorderThickness=""1.5"" CornerRadius=""6"" Padding=""12,10"" Margin=""0,0,0,12"">
                 <StackPanel>
                   <TextBlock Text=""Installierte Version:"" Style=""{StaticResource HintStyle}""/>
-                  <TextBlock x:Name=""TxtUpdBannerVer"" Text=""v1.1.0-dev (DEV)"" FontSize=""15"" FontWeight=""Bold"" Foreground=""#C49BFF"" Margin=""0,2,0,4""/>
-                  <TextBlock x:Name=""TxtUpdResult"" Text=""Bereit für Update-Prüfung."" Foreground=""#D0D0E4"" FontSize=""12"" TextWrapping=""Wrap""/>
+                  <TextBlock x:Name=""TxtUpdBannerVer"" Text=""v1.1.0-dev (DEV)"" FontSize=""15"" FontWeight=""Bold"" Foreground=""#FCD34D"" Margin=""0,2,0,4""/>
+                  <TextBlock x:Name=""TxtUpdBannerRemote"" Text=""Remote-Version: wird geprüft..."" Foreground=""#FCD34D"" FontSize=""12"" Margin=""0,0,0,2""/>
+                  <TextBlock x:Name=""TxtUpdResult"" Text=""Automatischer Abgleich mit GitHub läuft..."" Foreground=""#FDE68A"" FontSize=""12"" TextWrapping=""Wrap""/>
                 </StackPanel>
               </Border>
               <Button x:Name=""BtnCheckUpd"" Content=""🔍 Jetzt auf Updates prüfen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,0,8""/>
@@ -5104,6 +5105,7 @@ public class CPHInline
         var chkNotifyChat = (CheckBox)win.FindName("ChkNotifyChat");
         var bdUpdBanner = (Border)win.FindName("BdUpdBanner");
         var txtUpdBannerVer = (TextBlock)win.FindName("TxtUpdBannerVer");
+        var txtUpdBannerRemote = (TextBlock)win.FindName("TxtUpdBannerRemote");
         var txtUpdResult = (TextBlock)win.FindName("TxtUpdResult");
         var btnCheckUpd = (Button)win.FindName("BtnCheckUpd");
         var btnDlUpd = (Button)win.FindName("BtnDlUpd");
@@ -5205,11 +5207,89 @@ public class CPHInline
         btnResetTexts.Click += delegate { working.CustomMessages.Clear(); loadSelectedMsg(); setStatus("↺ Eigene Texte zurückgesetzt.", brush(245, 158, 11)); };
 
         // Tab 4 Update Banner Glow & Channel
-        Action<string> styleUpdateBanner = delegate(string st)
+        Action<string> styleUpdateBanner = delegate(string state)
         {
-            if (st == "ok") { bdUpdBanner.Background = brush(20, 43, 32); bdUpdBanner.BorderBrush = brush(34, 197, 94); txtUpdBannerVer.Foreground = brush(74, 222, 128); }
-            else if (st == "outdated") { bdUpdBanner.Background = brush(46, 22, 27); bdUpdBanner.BorderBrush = brush(239, 68, 68); txtUpdBannerVer.Foreground = brush(248, 113, 113); }
-            else { bdUpdBanner.Background = brush(23, 23, 30); bdUpdBanner.BorderBrush = brush(62, 62, 84); txtUpdBannerVer.Foreground = brush(196, 155, 255); }
+            if (state == "ok")
+            {
+                bdUpdBanner.Background = brush(20, 43, 32);
+                bdUpdBanner.BorderBrush = brush(34, 197, 94);
+                txtUpdBannerVer.Foreground = brush(74, 222, 128);
+                txtUpdBannerRemote.Foreground = brush(134, 239, 172);
+                txtUpdResult.Foreground = brush(208, 245, 224);
+            }
+            else if (state == "outdated")
+            {
+                bdUpdBanner.Background = brush(46, 22, 27);
+                bdUpdBanner.BorderBrush = brush(239, 68, 68);
+                txtUpdBannerVer.Foreground = brush(248, 113, 113);
+                txtUpdBannerRemote.Foreground = brush(252, 165, 165);
+                txtUpdResult.Foreground = brush(254, 202, 202);
+            }
+            else
+            {
+                bdUpdBanner.Background = brush(46, 36, 20);
+                bdUpdBanner.BorderBrush = brush(245, 158, 11);
+                txtUpdBannerVer.Foreground = brush(252, 211, 77);
+                txtUpdBannerRemote.Foreground = brush(252, 211, 77);
+                txtUpdResult.Foreground = brush(253, 230, 138);
+            }
+        };
+        int updateCheckSeq = 0;
+        bool suppressChanCheck = false;
+        Action<string, bool> runAsyncUpdateCheck = delegate(string selChan, bool showFooterStatus)
+        {
+            string ch = string.Equals(selChan, "dev", StringComparison.OrdinalIgnoreCase) ? "dev" : "stable";
+            int mySeq = ++updateCheckSeq;
+            styleUpdateBanner("unknown");
+            txtUpdBannerVer.Text = "v" + ScriptVersion + " (" + ch.ToUpperInvariant() + ")";
+            txtUpdBannerRemote.Text = "Remote-Version: wird geprüft...";
+            txtUpdResult.Text = "Automatischer Abgleich mit GitHub läuft...";
+            if (showFooterStatus) setStatus("🔍 Prüfe GitHub (" + ch + ")...", brush(245, 158, 11));
+            btnCheckUpd.IsEnabled = false;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool avail = false; string lbl = ""; string sum = ""; bool ok = false;
+                try { ok = RunUpdateCheckCore(ch, working.Language, true, false, out avail, out lbl, out sum); }
+                catch (Exception ex) { ok = false; sum = SanitizeLogText(ex.Message); }
+                if (isWindowClosed) return;
+                try
+                {
+                    win.Dispatcher.Invoke(new Action(delegate
+                    {
+                        if (isWindowClosed || mySeq != updateCheckSeq) return;
+                        btnCheckUpd.IsEnabled = true;
+                        if (!ok)
+                        {
+                            string errTxt = string.IsNullOrWhiteSpace(sum) ? "keine Antwort von GitHub" : SanitizeLogText(sum);
+                            styleUpdateBanner("unknown");
+                            txtUpdBannerRemote.Text = "Remote-Version: unbekannt";
+                            txtUpdResult.Text = "Status unbekannt (" + errTxt + ")";
+                            if (showFooterStatus) setStatus("⚠️ Update-Prüfung fehlgeschlagen.", brush(245, 158, 11));
+                        }
+                        else
+                        {
+                            string rawRemote = (lbl ?? "").Trim();
+                            string remoteText = string.IsNullOrEmpty(rawRemote)
+                                ? "unbekannt"
+                                : (rawRemote.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? rawRemote : ("v" + rawRemote));
+                            txtUpdBannerRemote.Text = "Remote-Version: " + remoteText;
+                            if (avail)
+                            {
+                                styleUpdateBanner("outdated");
+                                txtUpdResult.Text = "Update erforderlich! Neue Version auf GitHub verfügbar.";
+                                if (showFooterStatus) setStatus("🔔 Update verfügbar: " + remoteText, brush(239, 68, 68));
+                            }
+                            else
+                            {
+                                styleUpdateBanner("ok");
+                                txtUpdResult.Text = "Aktuell — du nutzt die neueste Version.";
+                                if (showFooterStatus) setStatus("✅ Aktuell (" + remoteText + ")", brush(34, 197, 94));
+                            }
+                        }
+                    }));
+                }
+                catch { }
+            });
         };
         Action updateChanCards = delegate
         {
@@ -5217,32 +5297,20 @@ public class CPHInline
             bdChanDev.BorderBrush = dev ? brush(145, 70, 255) : brush(50, 50, 66);
             bdChanStable.BorderBrush = !dev ? brush(145, 70, 255) : brush(50, 50, 66);
         };
-        rbChanStable.Checked += delegate { updateChanCards(); };
-        rbChanDev.Checked += delegate { updateChanCards(); };
+        rbChanStable.Checked += delegate
+        {
+            updateChanCards();
+            if (!suppressChanCheck) runAsyncUpdateCheck("stable", false);
+        };
+        rbChanDev.Checked += delegate
+        {
+            updateChanCards();
+            if (!suppressChanCheck) runAsyncUpdateCheck("dev", false);
+        };
 
         btnCheckUpd.Click += delegate
         {
-            string ch = rbChanDev.IsChecked == true ? "dev" : "stable";
-            txtUpdResult.Text = "Prüfe GitHub (" + ch + ")...";
-            btnCheckUpd.IsEnabled = false;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                bool avail = false; string lbl = ScriptVersion; string sum = ""; bool ok = false;
-                try { ok = RunUpdateCheckCore(ch, working.Language, true, false, out avail, out lbl, out sum); }
-                catch (Exception ex) { sum = SanitizeLogText(ex.Message); }
-                if (isWindowClosed) return;
-                try
-                {
-                    win.Dispatcher.Invoke(new Action(delegate
-                    {
-                        if (isWindowClosed) return;
-                        btnCheckUpd.IsEnabled = true;
-                        txtUpdResult.Text = sum;
-                        styleUpdateBanner(!ok ? "neutral" : (avail ? "outdated" : "ok"));
-                    }));
-                }
-                catch { }
-            });
+            runAsyncUpdateCheck(rbChanDev.IsChecked == true ? "dev" : "stable", true);
         };
         btnDlUpd.Click += delegate
         {
@@ -5275,7 +5343,9 @@ public class CPHInline
         };
         btnRollback.Click += delegate
         {
+            suppressChanCheck = true;
             rbChanStable.IsChecked = true;
+            suppressChanCheck = false;
             txtUpdResult.Text = "Lade letztes Stable-Release für Rollback...";
             btnRollback.IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
@@ -5665,13 +5735,16 @@ public class CPHInline
             if (listMsgs.Items.Count > 0 && listMsgs.SelectedIndex < 0) listMsgs.SelectedIndex = 0;
             loadSelectedMsg();
 
+            suppressChanCheck = true;
             rbChanDev.IsChecked = isDev; rbChanStable.IsChecked = !isDev; updateChanCards();
+            suppressChanCheck = false;
             chkAutoUpd.IsChecked = s.CheckForUpdates;
             chkNotifyChat.IsChecked = s.UpdateNotifyChat;
             txtUpdBannerVer.Text = $"v{ScriptVersion} ({s.UpdateChannel.ToUpperInvariant()})";
             refreshLive();
         };
         bindToUi(working);
+        runAsyncUpdateCheck(working.UpdateChannel, false);
         setStatus("Bereit  •  " + FormatChatSafePath(GetSettingsFilePath(), false), brush(34, 197, 94));
 
         btnMigrateLegacy.Click += delegate
