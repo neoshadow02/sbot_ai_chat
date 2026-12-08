@@ -14,15 +14,21 @@ Standardmäßig vorkonfiguriert für **Google Gemini (Google AI Studio – inkl.
 
 ## ✨ Highlights
 
-- **Native 6-Tab WPF Dark-Mode Settings-GUI (`[AI Chat] - Settings GUI - Open GUI`):** Alle Provider-, Schutz-, Sprach-, Update- und System-Einstellungen bequem per UI konfigurieren — atomar gespeichert unter `plugins\sbot_ai_chat\data\settings.json` inkl. automatischer 10er-Backup-Rotation (`data\backups\`) und Legacy-Migration.
-- **Einfacher Chat-Befehl:** Zuschauer schreiben einfach `!ai <Frage>` im Twitch- oder YouTube-Chat.
-- **Multi-Provider-fähig:** Native **Google Gemini API** (Standard), **OpenAI**, **Anthropic Claude**, **OpenRouter**, **Groq**, **Ollama** (lokal) & **Custom** (Mistral, DeepSeek, xAI Grok, LM Studio u. v. m.).
-- **Eingebauter Kostenschutz:** Tageslimit (`aiChatMaxDailyRequests`), Global- & User-Cooldowns, maximale Prompt-Länge, maximales Output-Token-Limit, **Gemini Thinking-Budget-Schutz** (`-1` Standard / `0` für Legacy `2.5`), Rollen-Beschränkung (`subscriber`/`vip`/`mod`), Live-Statistiken (`!ai stats`) und Not-Aus-Schalter (`!ai off`).
-- **Sicherer API-Key-Schutz:** API-Key maskiert direkt in Tab 1 der GUI (`plugins\sbot_ai_chat\data\api_key.txt`) oder über Umgebungsvariable (`SBOT_AI_CHAT_API_KEY`) — **niemals** in `settings.json` oder `import.sb`/`update.sb` exportiert und automatisch aus Logs geschwärzt.
-- **Gesprächsverlauf (Memory):** Optionaler kurzer Kontext pro Kanal (`channel`), pro Zuschauer (`user`) oder deaktiviert (`off`), jederzeit löschbar per `!ai reset` oder Button in Tab 5.
-- **8 eingebaute Sprachen + `custom`:** Deutsch (`de`), Englisch (`en`), Spanisch (`es`), Französisch (`fr`), Portugiesisch (`pt-br`), Türkisch (`tr`), Niederländisch (`nl`), Polnisch (`pl`) sowie Live-Editor & Preview im Tab **3. Sprache & Texte**.
-- **Sicheres Dual-Channel Update-System (`stable` / `dev` + Rollback & Changelog):** Automatischer 24h-Check, Live-Changelog in Tab 6, 1-Klick-Updater in Tab 4 sowie `!aiUpdate [stable|dev]` & `!aiGetUpdate [force] [full] [stable|dev]` (`update.sb` überschreibt nur den C#-Code und lässt `settings.json` & `api_key.txt` unangetastet).
-- **TTS & Overlay ready:** Stellt nach jeder Antwort `%aiResponse%`, `%aiPrompt%`, `%aiProvider%`, `%aiModel%`, `%aiInputTokens%` und `%aiOutputTokens%` als Streamer.bot-Argumente für nachfolgende Sub-Actions bereit.
+- **🖥️ Native Dark-Mode WPF Settings-GUI (6 Tabs):** Alle Provider-, Schutz-, Sprach-, Update- und System-Einstellungen bequem über ein natives Windows-Fenster konfigurieren *(Rechtsklick → **Test Trigger** auf `[AI Chat] - Settings GUI - Open GUI`; atomar gespeichert unter `plugins\sbot_ai_chat\data\settings.json` inkl. 10er-Backup-Rotation unter `data\backups\`)*:
+  1. **1. Provider & API** *(mit Sub-Navigation: **⚙️ Allgemein** für AI-Provider, Modell, Fallback-Modell, Custom API-URL, maskierten API-Key-Editor, System-Prompt & Parameter + **🔧 Erweitert (Variablen)** für den Live-Global-Variablen-Editor aller `AICHAT_*`-Variablen)*
+  2. **2. Schutz & Chat** *(Kostenschutz, Rollen, Tageslimit, Global-/User-Cooldowns, Prompt-Limit, Memory-Modus & Chat-Ausgabe)*
+  3. **3. Sprache & Texte** *(8 Sprachen + `custom`, 1-Klick-Vorlagen-Übernahme, klickbare Platzhalter-Chips & Live-Chat-Vorschau für alle 26 Chat-Texte)*
+  4. **4. Update & Kanal** *(2-Spalten-Layout: `Stable` / `Dev`-Kanal, 3-Farben-Ampel-Statusbanner mit automatischem GitHub-Abgleich, 1-Klick-Download & **Rollback auf Stable**)*
+  5. **5. System & Status** *(1s-Live-Status, AI-Verlauf löschen, Tageslimit zurücksetzen, `settings.json` neu laden, Debug-Logging, Ordner-Schnellzugriffe & Legacy-Migration)*
+  6. **6. Changelog** *(asynchroner GitHub-Verlauf für `Dev-Commits` & `Releases`)*
+- **💬 Einfacher Chat-Befehl:** Zuschauer schreiben einfach `!ai <Frage>` im Twitch- oder YouTube-Chat.
+- **🧠 Multi-Provider-fähig:** Native **Google Gemini API** (Standard), **OpenAI**, **Anthropic Claude**, **OpenRouter**, **Groq**, **Ollama** (lokal) & **Custom** (Mistral, DeepSeek, xAI Grok, LM Studio u. v. m.).
+- **🛡️ Eingebauter Kostenschutz:** Tageslimit (`aiChatMaxDailyRequests`), Global- & User-Cooldowns, maximale Prompt-Länge, maximales Output-Token-Limit, **Gemini Thinking-Budget-Schutz** (`-1` Standard / `0` für Legacy `2.5`), Rollen-Beschränkung (`subscriber`/`vip`/`mod`/`broadcaster`), Live-Statistiken (`!ai stats`) und Not-Aus-Schalter (`!ai off`).
+- **🔐 Sicherer API-Key-Schutz:** API-Key maskiert direkt in Tab **1. Provider & API** (`plugins\sbot_ai_chat\data\api_key.txt`) oder über Umgebungsvariable (`SBOT_AI_CHAT_API_KEY`) — **niemals** in `settings.json` oder `import.sb`/`update.sb` exportiert und automatisch aus Logs geschwärzt.
+- **🗂️ Gesprächsverlauf (Memory):** Optionaler kurzer Kontext pro Kanal (`channel`), pro Zuschauer (`user`) oder deaktiviert (`off`), jederzeit löschbar per `!ai reset` oder Button in Tab **5. System & Status**.
+- **🌍 8 eingebaute Sprachen + `custom`:** Deutsch (`de`), Englisch (`en`), Spanisch (`es`), Französisch (`fr`), Portugiesisch (`pt-br`), Türkisch (`tr`), Niederländisch (`nl`), Polnisch (`pl`) sowie Live-Editor & Preview im Tab **3. Sprache & Texte**.
+- **🔄 Sicheres Dual-Channel Update-System (`stable` / `dev` + Rollback & Changelog):** Automatischer 24h-Check, Live-Changelog in Tab **6. Changelog**, 1-Klick-Updater in Tab **4. Update & Kanal** sowie `!aiUpdate [stable|dev]` & `!aiGetUpdate [force] [full] [stable|dev]` (`update.sb` überschreibt nur den C#-Code und lässt `settings.json` & `api_key.txt` unangetastet).
+- **🔊 TTS & Overlay ready:** Stellt nach jeder Antwort `%aiResponse%`, `%aiPrompt%`, `%aiProvider%`, `%aiModel%`, `%aiInputTokens%` und `%aiOutputTokens%` als Streamer.bot-Argumente für nachfolgende Sub-Actions bereit.
 
 ---
 
@@ -33,16 +39,18 @@ Standardmäßig vorkonfiguriert für **Google Gemini (Google AI Studio – inkl.
 - [📁 Plugin-Ablagestruktur](#-plugin-ablagestruktur)
 - [🔐 API-Key sicher hinterlegen](#-api-key-sicher-hinterlegen)
 - [🧠 Konfigurationsbeispiele für AI-Anbieter](#-konfigurationsbeispiele-für-ai-anbieter)
-  - [Google Gemini (Empfohlen / Standard)](#1-google-gemini-empfohlen--standard)
-  - [OpenAI (ChatGPT / GPT-Modelle)](#2-openai-chatgpt--gpt-modelle)
-  - [Anthropic (Claude)](#3-anthropic-claude)
-  - [OpenRouter (400+ Modelle & kostenlose `:free`-Modelle)](#4-openrouter-400-modelle--kostenlose-free-modelle)
-  - [Groq (Sehr schnell + Free Tier)](#5-groq-sehr-schnell--free-tier)
-  - [Ollama & LM Studio (Lokal & 100 % kostenlos)](#6-ollama--lm-studio-lokal--100--kostenlos)
-  - [Weitere OpenAI-kompatible Anbieter (`custom`)](#7-weitere-openai-kompatible-anbieter-custom)
+  - [1. Google Gemini (Empfohlen / Standard)](#1-google-gemini-empfohlen--standard)
+  - [2. OpenAI (ChatGPT / GPT-Modelle)](#2-openai-chatgpt--gpt-modelle)
+  - [3. Anthropic (Claude)](#3-anthropic-claude)
+  - [4. OpenRouter (400+ Modelle & kostenlose `:free`-Modelle)](#4-openrouter-400-modelle--kostenlose-free-modelle)
+  - [5. Groq (Sehr schnell + Free Tier)](#5-groq-sehr-schnell--free-tier)
+  - [6. Ollama & LM Studio (Lokal & 100 % kostenlos)](#6-ollama--lm-studio-lokal--100--kostenlos)
+  - [7. Weitere OpenAI-kompatible Anbieter (`custom`)](#7-weitere-openai-kompatible-anbieter-custom)
 - [⚠️ WICHTIG: Kostenfallen, Budget-Schutz & Sicherheit](#️-wichtig-kostenfallen-budget-schutz--sicherheit)
-- [🎮 Alle Befehle (`!ai`)](#-alle-befehle-ai)
-- [⚙️ Alle Einstellungen (Native WPF Settings-GUI / `settings.json`)](#️-alle-einstellungen-native-wpf-settings-gui--settingsjson)
+- [🖥️ Settings-GUI im Überblick (6 Tabs)](#️-settings-gui-im-überblick-6-tabs)
+- [⚙️ Importierte Actions, Gruppen & C#-Einstiegspunkte](#️-importierte-actions-gruppen--c-einstiegspunkte)
+- [🎮 Alle Befehle (`!ai`, `!aiUpdate`, `!aiGetUpdate`)](#-alle-befehle-ai-aiupdate-aigetupdate)
+- [🔧 Alle Einstellungen (`settings.json` & Action-Argumente)](#-alle-einstellungen-settingsjson--action-argumente)
 - [🌍 Mehrsprachigkeit (8 Sprachen + `custom`)](#-mehrsprachigkeit-8-sprachen--custom)
 - [🔊 TTS & OBS-Overlay anbinden](#-tts--obs-overlay-anbinden)
 - [🔄 Dual-Channel Update-System (`stable` / `dev`, Rollback & `update.sb` vs. `import.sb`)](#-dual-channel-update-system-stable--dev-rollback--updatesb-vs-importsb)
@@ -60,7 +68,7 @@ Standardmäßig vorkonfiguriert für **Google Gemini (Google AI Studio – inkl.
 3. Füge den String in das **Import String**-Feld ein und klicke auf **Import**.
 
 <details>
-<summary><b>📦 Vollständigen Streamer.bot Import-String anzeigen (import.sb)</b></summary>
+<summary><b>📦 Vollständigen Streamer.bot Import-String anzeigen (import.sb — v1.1.0-dev)</b></summary>
 
 <!-- IMPORT_SB_START -->
 ```text
@@ -70,18 +78,23 @@ U0JBRR+LCAAAAAAAAgPsvXmz4kiyJ/pV6tUfz2asu29LcMhK7n9sYicPAgnQ2NgYkkjgSCyVwGEZe9/9
 
 </details>
 
-### Schritt 2: Importierte Actions prüfen & Settings-GUI öffnen
-Nach dem Import findest du in der Gruppe **`[sbot_ai_chat] AI Chat`** folgende Actions:
-- **`[AI Chat] - Settings GUI - Open GUI`** – Öffnet die native **6-Tab-WPF-Dark-Mode-Settings-GUI** *(Rechtsklick → **Test Trigger** oder über die Trigger-Schaltfläche ausführen; speichert atomar in `plugins\sbot_ai_chat\data\settings.json`)*.
-- **`[AI Chat] - Core - Main Engine`** – Zentrale C#-Engine *(wird bei `update.sb`-Updates automatisch aktualisiert)*.
-- **`[AI Chat] - Command (!ai)`** – Hauptbefehl `!ai` *(inkl. Admin-Subcommands)*.
-- **`[AI Chat] - Core - Update Check (!aiUpdate)`** – Manueller Dual-Channel Update-Check *(nur Broadcaster)*.
-- **`[AI Chat] - Core - Update Download (!aiGetUpdate)`** – 1-Klick-Update-Download *(nur Broadcaster)*.
-- **`[AI Chat] - Core - Startup Update Check`** – Optional: Mit Trigger `Core → System → Streamer.bot Started` verknüpfen.
+### Schritt 2: Referenzen prüfen, Actions & Commands aktivieren
+1. **Referenzen prüfen & kompilieren (empfohlen):** Öffne **`[AI Chat] - Core - Main Engine`** *(Gruppe `[sbot_ai_chat] AI Chat - Core`)* → Doppelklick auf **Execute C# Code** → Tab **References** → **Find Refs** → **Save and Compile** *(oben rechts muss `Compiled successfully` erscheinen)*.
+2. **Importierte Actions (6 Actions in 3 Gruppen):**
+   - **`[sbot_ai_chat] AI Chat - Core`:**
+     - **`[AI Chat] - Core - Main Engine`** – Zentrale C#-Engine *(wird bei `update.sb`-Updates automatisch aktualisiert)*
+     - **`[AI Chat] - Core - Update Check (!aiUpdate)`** – Manueller Dual-Channel Update-Check *(nur Broadcaster)*
+     - **`[AI Chat] - Core - Update Download (!aiGetUpdate)`** – 1-Klick-Update-Download *(nur Broadcaster)*
+     - **`[AI Chat] - Core - Startup Update Check`** – Optional: Mit Trigger `Core → System → Streamer.bot Started` verknüpfen
+   - **`[sbot_ai_chat] AI Chat - Settings GUI`:**
+     - **`[AI Chat] - Settings GUI - Open GUI`** – Öffnet die native **6-Tab-WPF-Dark-Mode-Settings-GUI** *(Rechtsklick → **Test Trigger**)*
+   - **`[sbot_ai_chat] AI Chat - Commands`:**
+     - **`[AI Chat] - Command (!ai)`** – Hauptbefehl `!ai` *(inkl. Admin-Subcommands; `Concurrent = true`)*
+3. **Commands prüfen/aktivieren:** Prüfe unter **Commands** in der Gruppe **`[sbot_ai_chat] AI Chat`**, ob die 3 importierten Befehle **`!ai`**, **`!aiUpdate`** und **`!aiGetUpdate`** aktiviert (*Enabled*) sind *(Streamer.bot deaktiviert importierte Commands je nach Einstellung standardmäßig)*.
 
 ### Schritt 3: API-Key sicher hinterlegen & testen
-1. Öffne **`[AI Chat] - Settings GUI - Open GUI`** → Tab **1. Provider & API** und trage deinen **Google Gemini API-Key** maskiert ein (`💾 Key` speichert ihn ausschließlich in `plugins\sbot_ai_chat\data\api_key.txt`) oder lege die Datei direkt an.
-2. Schreibe im Chat: `!ai Erkläre mir in einem Satz, warum der Himmel blau ist.`
+1. Öffne **`[AI Chat] - Settings GUI - Open GUI`** *(Rechtsklick → **Test Trigger**)* → Tab **1. Provider & API** (`⚙️ Allgemein`) und trage deinen **Google Gemini API-Key** maskiert ein (`💾 Key` speichert ihn ausschließlich in `plugins\sbot_ai_chat\data\api_key.txt`) oder lege die Datei direkt an.
+2. Klicke auf **💾 Speichern** und schreibe im Chat: `!ai Erkläre mir in einem Satz, warum der Himmel blau ist.`
 
 ---
 
@@ -327,7 +340,59 @@ KI-APIs werden **nicht** über normale Endkunden-Abos (wie *ChatGPT Plus*, *Goog
 
 ---
 
-## 🎮 Alle Befehle (`!ai`)
+## 🖥️ Settings-GUI im Überblick (6 Tabs)
+
+Öffne die native **Dark-Mode WPF Settings-GUI** jederzeit über **`[AI Chat] - Settings GUI - Open GUI`** *(Rechtsklick → **Test Trigger**)*. Alle Einstellungen werden beim Klick auf **💾 Speichern** atomar in `plugins\sbot_ai_chat\data\settings.json` gesichert *(inkl. automatischer 10er-Backup-Rotation unter `data\backups\`)* und sofort von allen laufenden Actions übernommen.
+
+### Tab 1 — `1. Provider & API`
+- **Sub-Tab `⚙️ Allgemein`:**
+  - **🧠 AI-Provider & Modell (links):** AI Chat (`!ai`) aktivieren/deaktivieren, Provider-Auswahl (`gemini`, `openai`, `anthropic`, `openrouter`, `groq`, `ollama`, `custom`), primäres Modell, optionales Fallback-Modell, Custom API-URL, Checkbox `Lokales HTTP (localhost / Ollama) ohne HTTPS erlauben` sowie der **maskierte API-Key-Editor** (`👁` Anzeigen/Verbergen + `💾 Key` → speichert ausschließlich in `data\api_key.txt`, **niemals** in `settings.json`).
+  - **💬 System-Prompt & Parameter (rechts):** Mehrzeiliger System-Prompt (Persönlichkeit & Regeln), Temperatur (`0.0–2.0`), Max. Output-Tokens, Gemini Thinking-Budget (`-1 = Auto`) und HTTP-Timeout (`5–60s`).
+- **Sub-Tab `🔧 Erweitert (Variablen)`:**
+  - **Live-Global-Variablen-Editor** für alle `AICHAT_*`-Variablen *(Kategorie-Filter: `Runtime & Status`, `Nutzung & Quotas`, `Memory`, `Konfiguration (Legacy)`, `Updater & System`)* mit Volltextsuche, **🔄 Live laden**, typgerechtem Editor (`int` inkl. `-10`/`-1`/`+1`/`+10`/`= 0`, `bool` mit `🟢 true` / `🔴 false`, `string`), **✅ Live setzen**, **↺ Standard**, **🗑️** *(Unset)* sowie einem Bereich **➕ Freie Global-Variable setzen**.
+
+### Tab 2 — `2. Schutz & Chat`
+- **🛡️ Kostenschutz, Cooldowns & Rollen (links):** Erlaubte Rollen (`everyone`, `subscriber`, `vip`, `mod`, `broadcaster`), Tageslimit (`0 = unbegrenzt`), Globaler Cooldown, User-Cooldown, maximale Prompt-Länge und Checkbox `Moderatoren & Broadcaster umgehen Cooldowns`.
+- **🧠 Gedächtnis & Chat-Ausgabe (rechts):** Memory-Modus (`channel`, `user`, `off`), gespeicherte Gesprächsrunden (`Turns`), max. Chat-Nachrichten pro Antwort (`1`–`2`), User-Erwähnung (`@user`) und Markdown-Entfernung.
+
+### Tab 3 — `3. Sprache & Texte`
+- Dropdown für alle **8 eingebauten Sprachen** (`de`, `en`, `es`, `fr`, `pt-br`, `tr`, `nl`, `pl`) + **`custom`**.
+- **📋 Vorlage in Custom übernehmen**, **↺ Zurücksetzen**, Auswahl aller **26 Chat-Texte** (`aiChatMsg*`), klickbare Platzhalter-Chips und **Live-Chat-Vorschau**.
+
+### Tab 4 — `4. Update & Kanal`
+- **📡 Update-Kanal & Automatik (links):** Kanalwahl zwischen **`📦 Stable (GitHub-Releases)`** und **`🧪 Dev / Beta (dev-Branch)`**, automatischer 24h-Check (`Automatisch auf Updates prüfen`) und Chat-Benachrichtigung bei neuen Releases.
+- **🚀 Update-Steuerung (rechts):** **3-Farben-Ampel-Statusbanner** *(Grün = aktuell, Orange = Update verfügbar / Prüfung läuft, Rot = Fehler/Auth)* mit **automatischem asynchronem GitHub-Abgleich** beim Öffnen oder Kanalwechsel, **🔍 Jetzt auf Updates prüfen**, **⬇️ Update herunterladen (`update.sb`)**, **⏪ Rollback auf letztes Stable-Release** sowie **📂 Update-Ordner öffnen**.
+
+### Tab 5 — `5. System & Status`
+- **📡 Live-Status & Wartung (1s Auto-Refresh, links):** Live-Status-Anzeige *(aktualisiert sich jede Sekunde: Status, Provider/Modell, Tagesanfragen & Tokens, Memory, Version/Kanal)*, **🧹 AI-Verlauf löschen**, **🔄 Tageslimit zurücksetzen**, **🔄 `settings.json` von Disk neu laden** und **🌐 GitHub-Repository öffnen**.
+- **🛠️ Diagnose, Debug & Ablage (rechts):** Checkbox **`Erweitertes Debug-Logging im Streamer.bot-Log aktivieren`**, Übersicht aller einheitlichen Plugin-Ablagepfade sowie 4 Direkt-Buttons: **📂 Plugin-Ordner**, **📁 Data-Ordner**, **🗂️ Backups-Ordner** und **📋 Legacy-Migration** *(übernimmt ältere Global-Variablen sauber in `settings.json`)*.
+
+### Tab 6 — `6. Changelog`
+- Asynchroner GitHub-Verlauf mit Umschalter zwischen **🧪 Dev-Commits** und **📦 Releases**, **🔄 Aktualisieren** und direktem **↗ GitHub**-Link.
+
+---
+
+## ⚙️ Importierte Actions, Gruppen & C#-Einstiegspunkte
+
+Beim Import von [`import.sb`](import.sb) werden **6 Actions** in **3 Gruppen** sowie **3 Chat-Commands** (in der Command-Gruppe **`[sbot_ai_chat] AI Chat`**) angelegt:
+
+| Action | Action-Gruppe | C#-Methode | Trigger | Zweck |
+| :--- | :--- | :--- | :--- | :--- |
+| **`[AI Chat] - Core - Main Engine`** | `[sbot_ai_chat] AI Chat - Core` | `Execute()` *(Core-Assembly)* | – | Zentrale C#-Engine (AI-Anfragen, Kostenschutz, Memory, WPF-GUI, i18n & Updater; Ziel für `update.sb`) |
+| **`[AI Chat] - Core - Update Check (!aiUpdate)`** | `[sbot_ai_chat] AI Chat - Core` | `CheckUpdateManual()` | Command `!aiUpdate` | Manueller Dual-Channel GitHub-Update-Check *(Broadcaster-only)* |
+| **`[AI Chat] - Core - Update Download (!aiGetUpdate)`** | `[sbot_ai_chat] AI Chat - Core` | `DownloadUpdate()` | Command `!aiGetUpdate` | 1-Klick-Download von `update.sb` / `import.sb` inkl. Rollback *(Broadcaster-only)* |
+| **`[AI Chat] - Core - Startup Update Check`** | `[sbot_ai_chat] AI Chat - Core` | `CheckForUpdate()` | Test Trigger *(optional: Streamer.bot Started)* | Automatischer 24h-Update-Check beim Start |
+| **`[AI Chat] - Settings GUI - Open GUI`** | `[sbot_ai_chat] AI Chat - Settings GUI` | `OpenSettingsGui()` | Test Trigger | Öffnet die native 6-Tab-WPF-Dark-Mode-Settings-GUI |
+| **`[AI Chat] - Command (!ai)`** | `[sbot_ai_chat] AI Chat - Commands` | `Execute()` | Command `!ai` | Hauptbefehl `!ai` inkl. Admin-Subcommands (`Concurrent = true`) |
+
+**Importierte Commands (Gruppe `[sbot_ai_chat] AI Chat`):**
+- **`!ai`** *(verknüpft mit `[AI Chat] - Command (!ai)`, `Ignore Bot Account = true`, `Ignore Internal = true`)*
+- **`!aiUpdate`** *(verknüpft mit `[AI Chat] - Core - Update Check (!aiUpdate)`, `Ignore Bot Account = true`, `Ignore Internal = true`)*
+- **`!aiGetUpdate`** *(verknüpft mit `[AI Chat] - Core - Update Download (!aiGetUpdate)`, `Ignore Bot Account = true`, `Ignore Internal = true`)*
+
+---
+
+## 🎮 Alle Befehle (`!ai`, `!aiUpdate`, `!aiGetUpdate`)
 
 | Befehl | Berechtigung | Beschreibung |
 | :--- | :--- | :--- |
@@ -345,15 +410,16 @@ KI-APIs werden **nicht** über normale Endkunden-Abos (wie *ChatGPT Plus*, *Goog
 
 ---
 
-## ⚙️ Alle Einstellungen (Native WPF Settings-GUI / `settings.json`)
+## 🔧 Alle Einstellungen (`settings.json` & Action-Argumente)
 
-Alle Optionen lassen sich komfortabel in **`[AI Chat] - Settings GUI - Open GUI`** (Tabs **1. Provider & API** und **2. Schutz & Chat**) konfigurieren und werden atomar in `plugins\sbot_ai_chat\data\settings.json` *(inkl. 10-fach Backup-Rotation unter `data\backups\`)* gespeichert:
+Alle Optionen lassen sich komfortabel in **`[AI Chat] - Settings GUI - Open GUI`** konfigurieren und werden atomar in `plugins\sbot_ai_chat\data\settings.json` *(inkl. 10-fach Backup-Rotation unter `data\backups\`)* gespeichert:
 
-| Bereich / GUI-Tab | Variable / Action-Arg | Standard | Beschreibung |
+| GUI-Tab | Variable / Action-Arg | Standard | Beschreibung |
 | :--- | :--- | :--- | :--- |
-| **Tab 1: Provider & API** | `aiChatProvider` | `gemini` | `gemini`, `openai`, `anthropic`, `openrouter`, `groq`, `ollama`, `custom` |
+| **1. Provider & API** | `aiChatEnabled` | `true` | Standardzustand beim Start (kann live per `!ai on` / `!ai off` umgeschaltet werden) |
+| | `aiChatProvider` | `gemini` | `gemini`, `openai`, `anthropic`, `openrouter`, `groq`, `ollama`, `custom` |
 | | `aiChatModel` | `gemini-3.5-flash-lite` | Modell-ID des gewählten Anbieters (leer = Standardmodell des Providers) |
-| | `aiChatFallbackModel` | `gemma-4-26b-a4b-it` | Optionales Ausweichmodell desselben Providers bei HTTP `503`/`429` (bei Provider-Wechsel leeren oder anpassen) |
+| | `aiChatFallbackModel` | *(leer / z. B. `gemma-4-26b-a4b-it`)* | Optionales Ausweichmodell desselben Providers bei HTTP `503`/`429` (bei Provider-Wechsel leeren oder anpassen) |
 | | `aiChatApiUrl` | *(leer)* | Optionaler Endpoint-Override (Pflicht bei `custom`; unterstützt `{model}` bei `gemini`) |
 | | *(Maskierter Key-Editor)* | `data\api_key.txt` | **Export-sicher:** Gespeichert nur in `plugins\sbot_ai_chat\data\api_key.txt` (oder Env `SBOT_AI_CHAT_API_KEY`) – **niemals** in `settings.json` oder `.sb`! |
 | | `aiChatAllowInsecureLocalHttp` | `false` | Nur aktivieren, wenn Ollama/LM Studio auf einem anderen PC im LAN per `http://` läuft |
@@ -362,8 +428,7 @@ Alle Optionen lassen sich komfortabel in **`[AI Chat] - Settings GUI - Open GUI`
 | | `aiChatMaxOutputTokens` | `250` | Maximale Output-Tokens pro Antwort (Kostenschutz & kurze Chat-Antworten) |
 | | `aiChatGeminiThinkingBudget` | `-1` | Nur Legacy `gemini-2.5-*`: `-1` = Modell-Standard, `0` = Thinking aus (wird bei Gemini 3+/4+ automatisch ignoriert) |
 | | `aiChatTimeoutSeconds` | `20` | HTTP-Timeout in Sekunden (`5`–`60`) |
-| **Tab 2: Schutz & Chat** | `aiChatEnabled` | `true` | Standardzustand beim Start (kann live per `!ai on` / `!ai off` umgeschaltet werden) |
-| | `aiChatAllowedRoles` | `everyone` | `everyone`, `subscriber`, `vip`, `mod`, `broadcaster` |
+| **2. Schutz & Chat** | `aiChatAllowedRoles` | `everyone` | `everyone`, `subscriber`, `vip`, `mod`, `broadcaster` |
 | | `aiChatGlobalCooldownSeconds` | `10` | Globaler Cooldown zwischen zwei AI-Antworten in Sekunden |
 | | `aiChatUserCooldownSeconds` | `30` | Cooldown pro Zuschauer in Sekunden |
 | | `aiChatModBypassCooldown` | `true` | Ob Mods & Broadcaster den Cooldown überspringen dürfen |
@@ -374,9 +439,11 @@ Alle Optionen lassen sich komfortabel in **`[AI Chat] - Settings GUI - Open GUI`
 | | `aiChatMentionUser` | `true` | Stellt `@Username ` vor die Antwort |
 | | `aiChatStripMarkdown` | `true` | Entfernt `**`, `` ` ``, Codeblöcke und Markdown-Links für sauberen Twitch-Chat |
 | | `aiChatMaxChatMessages` | `1` | Maximale Anzahl Chat-Nachrichten pro Antwort (`1` oder `2` à max. 490 Zeichen) |
-| **Tab 4: Update & Kanal** | `aiChatCheckForUpdates` | `true` | Automatische Update-Prüfung (alle 24h & beim Start) |
+| **3. Sprache & Texte** | `aiChatLanguage` | `de` | Aktive Sprache (`de`, `en`, `es`, `fr`, `pt-br`, `tr`, `nl`, `pl`, `custom`) |
+| **4. Update & Kanal** | `aiChatCheckForUpdates` | `true` | Automatische Update-Prüfung (alle 24h & beim Start) |
 | | `aiChatUpdateNotifyChat` | `true` | Hinweis im Chat, wenn ein neues Release verfügbar ist |
 | | `aiChatUpdateChannel` | `dev` / `stable` | Update-Kanal (`dev`-Builds vs. stabile GitHub-Releases) |
+| **5. System & Status** | `DebugMode` *(in `settings.json`)* | `false` | Aktiviert erweitertes Debug-Logging im Streamer.bot-Log |
 
 ---
 
@@ -492,7 +559,7 @@ Falls Streamer.bot nach dem Import oder Update einen Kompilierungsfehler in **`[
 - Läuft der lokale Server auf einem **zweiten PC im Heimnetzwerk (LAN)** über `http://192.168.x.x:...`, aktiviere zusätzlich `Lokales HTTP (localhost / Ollama) ohne HTTPS erlauben`.
 
 ### 8. Warteschlange / Performance in Streamer.bot
-- Alle `[sbot_ai_chat] AI Chat`-Actions liegen standardmäßig in der **Non-Blocking Default Queue** und `[AI Chat] - Command (!ai)` läuft mit **`Concurrent = true`** (geschützt durch den internen In-Flight-Lock). Andere Actions, Alerts und Sounds werden dadurch **niemals** blockiert.
+- Alle importierten Actions *(Gruppen `[sbot_ai_chat] AI Chat - Core`, `[sbot_ai_chat] AI Chat - Settings GUI` & `[sbot_ai_chat] AI Chat - Commands`)* liegen standardmäßig in der **Non-Blocking Default Queue** und `[AI Chat] - Command (!ai)` läuft mit **`Concurrent = true`** (geschützt durch den internen In-Flight-Lock). Andere Actions, Alerts und Sounds werden dadurch **niemals** blockiert.
 - **Wichtig:** Verschiebe `[AI Chat] - Command (!ai)` **nicht** in eine eigene *Blocking*-Queue (z. B. deine Alerts-/Notifications-Queue)!
 
 ---
@@ -514,4 +581,4 @@ python3 build_sb.py --verify-only
 
 ## 📄 Lizenz
 
-Siehe [LICENSE](LICENSE).
+Dieses Projekt steht unter der **Apache-2.0**-Lizenz – Details siehe [LICENSE](LICENSE).
