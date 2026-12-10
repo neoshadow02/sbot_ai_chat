@@ -1380,7 +1380,7 @@ public class CPHInline
         EnsurePluginDirectoryAndReadmeLink();
 
         // Priority 1 (Recommended): Local file <Streamer.bot>\plugins\sbot_ai_chat\data\api_key.txt (never exported)
-        string fileKey = ReadLocalSecretFile(GetApiKeyFilePath());
+        string fileKey = ReadSecretFile(ApiKeyFileName);
         if (!string.IsNullOrEmpty(fileKey))
             return fileKey;
 
@@ -1400,7 +1400,7 @@ public class CPHInline
     private string ResolveGitHubToken()
     {
         // Optional private-repo support: NEVER read from Streamer.bot config args or GlobalVars!
-        string fileToken = ReadLocalSecretFile(GetGitHubTokenFilePath());
+        string fileToken = ReadSecretFile(GitHubTokenFileName);
         if (!string.IsNullOrEmpty(fileToken))
             return fileToken;
 
@@ -1411,27 +1411,141 @@ public class CPHInline
         return "";
     }
 
-    private string ReadLocalSecretFile(string fullPath)
+    private const string DpapiSecretPrefix = "dpapi:";
+
+    private static bool ResolveProtectedDataTypes(out Type pdType, out Type scopeType)
+    {
+        pdType = Type.GetType("System.Security.Cryptography.ProtectedData, System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a", false)
+            ?? Type.GetType("System.Security.Cryptography.ProtectedData, System.Security.Cryptography.ProtectedData", false)
+            ?? Type.GetType("System.Security.Cryptography.ProtectedData, System.Security", false);
+        scopeType = Type.GetType("System.Security.Cryptography.DataProtectionScope, System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a", false)
+            ?? Type.GetType("System.Security.Cryptography.DataProtectionScope, System.Security.Cryptography.ProtectedData", false)
+            ?? Type.GetType("System.Security.Cryptography.DataProtectionScope, System.Security", false);
+        return pdType != null && scopeType != null;
+    }
+
+    private static bool TryProtectSecretDpapi(string plainText, out string protectedText)
+    {
+        protectedText = null;
+        try
+        {
+            if (!ResolveProtectedDataTypes(out Type pdType, out Type scopeType))
+                return false;
+
+            object currentUserScope = Enum.Parse(scopeType, "CurrentUser");
+            var method = pdType.GetMethod("Protect", new Type[] { typeof(byte[]), typeof(byte[]), scopeType });
+            if (method == null)
+                return false;
+
+            byte[] plainBytes = new UTF8Encoding(false).GetBytes(plainText);
+            byte[] cipherBytes = (byte[])method.Invoke(null, new object[] { plainBytes, null, currentUserScope });
+            if (cipherBytes == null || cipherBytes.Length == 0)
+                return false;
+
+            protectedText = DpapiSecretPrefix + Convert.ToBase64String(cipherBytes);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryUnprotectSecretDpapi(string storedText, out string plainText)
+    {
+        plainText = null;
+        try
+        {
+            if (string.IsNullOrEmpty(storedText) || !storedText.StartsWith(DpapiSecretPrefix, StringComparison.Ordinal))
+                return false;
+
+            if (!ResolveProtectedDataTypes(out Type pdType, out Type scopeType))
+                return false;
+
+            object currentUserScope = Enum.Parse(scopeType, "CurrentUser");
+            var method = pdType.GetMethod("Unprotect", new Type[] { typeof(byte[]), typeof(byte[]), scopeType });
+            if (method == null)
+                return false;
+
+            byte[] cipherBytes = Convert.FromBase64String(storedText.Substring(DpapiSecretPrefix.Length).Trim());
+            byte[] plainBytes = (byte[])method.Invoke(null, new object[] { cipherBytes, null, currentUserScope });
+            if (plainBytes == null)
+                return false;
+
+            plainText = new UTF8Encoding(false).GetString(plainBytes);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    protected string ReadSecretFile(string fileName)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
-                return "";
-
-            string[] lines = File.ReadAllLines(fullPath, Encoding.UTF8);
+            string safeName = Path.GetFileName(fileName ?? "");
+            if (string.IsNullOrEmpty(safeName)) return "";
+            string path = Path.Combine(GetDataDirectory(), safeName);
+            if (!File.Exists(path)) return "";
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            string raw = "";
             for (int i = 0; i < lines.Length; i++)
             {
-                string line = lines[i] != null ? lines[i].Trim() : "";
+                string line = StripControlChars(lines[i] ?? "").Trim();
                 if (string.IsNullOrEmpty(line) || line.StartsWith("#", StringComparison.Ordinal))
                     continue;
-                return line;
+                raw = line;
+                break;
             }
+            if (string.IsNullOrEmpty(raw)) return "";
+            if (raw.StartsWith(DpapiSecretPrefix, StringComparison.Ordinal))
+            {
+                return TryUnprotectSecretDpapi(raw, out string decrypted)
+                    ? StripControlChars(decrypted).Trim()
+                    : "";
+            }
+            // Auto-migrate legacy plaintext secret file to Windows DPAPI (best-effort)
+            try { SaveSecretFile(safeName, raw); } catch { }
+            return raw;
         }
         catch (Exception ex)
         {
             CPH.LogWarn($"{LogTag} Could not read local secret file: {SanitizeLogText(ex.Message)}");
+            return "";
         }
-        return "";
+    }
+
+    protected bool SaveSecretFile(string fileName, string secretValue)
+    {
+        try
+        {
+            string safeName = Path.GetFileName(fileName ?? "");
+            if (string.IsNullOrEmpty(safeName)) return false;
+            string dataDir = GetDataDirectory();
+            Directory.CreateDirectory(dataDir);
+            string path = Path.Combine(dataDir, safeName);
+            string cleaned = StripControlChars(secretValue ?? "").Trim();
+            if (string.IsNullOrEmpty(cleaned))
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return true;
+            }
+            string toWrite = TryProtectSecretDpapi(cleaned, out string dpapiText) ? dpapiText : cleaned;
+            string tmpPath = path + ".tmp";
+            File.WriteAllText(tmpPath, toWrite, new UTF8Encoding(false));
+            if (File.Exists(path))
+                File.Replace(tmpPath, path, null);
+            else
+                File.Move(tmpPath, path);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CPH.LogWarn($"{LogTag} Failed to save secret file: {SanitizeLogText(ex.Message)}");
+            return false;
+        }
     }
 
     private string RedactSecret(string text, string secret)
@@ -4876,7 +4990,17 @@ public class CPHInline
               </StackPanel>
             </Border>
             <CheckBox x:Name=""ChkAutoUpd"" Content=""Automatisch auf Updates prüfen (alle 24h)"" Margin=""0,0,0,10""/>
-            <CheckBox x:Name=""ChkNotifyChat"" Content=""Bei neuem Update im Twitch-Chat benachrichtigen""/>
+            <CheckBox x:Name=""ChkNotifyChat"" Content=""Bei neuem Update im Twitch-Chat benachrichtigen"" Margin=""0,0,0,14""/>
+
+            <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
+            <TextBlock Text=""🔑 GITHUB-TOKEN (OPTIONAL, DPAPI-VERSCHLÜSSELT)"" Style=""{StaticResource CardTitleStyle}""/>
+            <TextBlock x:Name=""TxtTokenStatus"" Text=""Status: wird geprüft..."" Style=""{StaticResource HintStyle}"" Margin=""0,0,0,6""/>
+            <PasswordBox x:Name=""PwdGitHubToken"" Background=""#17171E"" Foreground=""#F0F0F8"" BorderBrush=""#3A3A4C"" BorderThickness=""1"" Padding=""8,5"" CaretBrush=""#F0F0F8"" Margin=""0,0,0,8""/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""8""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions>
+              <Button x:Name=""BtnSaveToken"" Grid.Column=""0"" Content=""🔒 Token verschlüsselt speichern"" Style=""{StaticResource DarkButton}""/>
+              <Button x:Name=""BtnClearToken"" Grid.Column=""2"" Content=""🗑️ Entfernen"" Style=""{StaticResource DangerButton}""/>
+            </Grid>
           </StackPanel>
         </Border>
         <Border Grid.Column=""2"" Style=""{StaticResource CardStyle}"">
@@ -5103,6 +5227,10 @@ public class CPHInline
         var rbChanDev = (RadioButton)win.FindName("RbChanDev");
         var chkAutoUpd = (CheckBox)win.FindName("ChkAutoUpd");
         var chkNotifyChat = (CheckBox)win.FindName("ChkNotifyChat");
+        var txtTokenStatus = (TextBlock)win.FindName("TxtTokenStatus");
+        var pwdGitHubToken = (PasswordBox)win.FindName("PwdGitHubToken");
+        var btnSaveToken = (Button)win.FindName("BtnSaveToken");
+        var btnClearToken = (Button)win.FindName("BtnClearToken");
         var bdUpdBanner = (Border)win.FindName("BdUpdBanner");
         var txtUpdBannerVer = (TextBlock)win.FindName("TxtUpdBannerVer");
         var txtUpdBannerRemote = (TextBlock)win.FindName("TxtUpdBannerRemote");
@@ -5132,7 +5260,7 @@ public class CPHInline
         var pnlChangelogList = (StackPanel)win.FindName("PnlChangelogList");
 
         // API Key mask toggle
-        string realApiKey = ReadLocalSecretFile(GetApiKeyFilePath()) ?? "";
+        string realApiKey = ReadSecretFile(ApiKeyFileName) ?? "";
         bool showKey = false;
         Action renderApiKeyBox = delegate
         {
@@ -5149,13 +5277,81 @@ public class CPHInline
         {
             if (showKey) realApiKey = (txtApiKey.Text ?? "").Trim();
             else if (!string.IsNullOrEmpty(txtApiKey.Text) && txtApiKey.Text.IndexOf("•", StringComparison.Ordinal) < 0) realApiKey = txtApiKey.Text.Trim();
+            if (SaveSecretFile(ApiKeyFileName, realApiKey ?? ""))
+            {
+                setStatus(string.IsNullOrWhiteSpace(realApiKey) ? "🗑️ API-Key entfernt." : "🔒 API-Key in data\\api_key.txt (Windows DPAPI) gespeichert.", brush(34, 197, 94));
+            }
+            else
+            {
+                setStatus("⚠️ Fehler beim Speichern des API-Keys. Details siehe Streamer.bot-Log.", brush(239, 68, 68));
+            }
+        };
+
+        // GitHub Token (DPAPI)
+        Action refreshTokenStatus = delegate
+        {
             try
             {
-                Directory.CreateDirectory(GetDataDirectory());
-                File.WriteAllText(GetApiKeyFilePath(), realApiKey ?? "", new UTF8Encoding(false));
-                setStatus("✅ API-Key in data\\api_key.txt gespeichert.", brush(34, 197, 94));
+                string tokenPath = Path.Combine(GetDataDirectory(), GitHubTokenFileName);
+                if (File.Exists(tokenPath))
+                {
+                    string raw = File.ReadAllText(tokenPath, Encoding.UTF8).Trim();
+                    if (raw.StartsWith(DpapiSecretPrefix, StringComparison.Ordinal))
+                    {
+                        txtTokenStatus.Text = "🔒 Gespeichert in data\\github_token.txt (Windows DPAPI verschlüsselt)";
+                        txtTokenStatus.Foreground = brush(74, 222, 128);
+                        return;
+                    }
+                    if (!string.IsNullOrEmpty(raw))
+                    {
+                        txtTokenStatus.Text = "⚠️ Klartext in data\\github_token.txt gefunden (wird beim Prüfen migriert)";
+                        txtTokenStatus.Foreground = brush(252, 211, 77);
+                        return;
+                    }
+                }
+                string envTok = GetEnvironmentVariableValue(GitHubTokenEnvVar);
+                if (!string.IsNullOrWhiteSpace(envTok))
+                {
+                    txtTokenStatus.Text = "🌐 Aktiv über Umgebungsvariable " + GitHubTokenEnvVar;
+                    txtTokenStatus.Foreground = brush(134, 239, 172);
+                    return;
+                }
+                txtTokenStatus.Text = "Kein Token hinterlegt (nur für private Repos oder höhere API-Limits nötig)";
+                txtTokenStatus.Foreground = brush(154, 154, 176);
             }
-            catch (Exception ex) { setStatus("⚠️ Fehler beim Speichern des API-Keys: " + SanitizeLogText(ex.Message), brush(239, 68, 68)); }
+            catch { }
+        };
+        try { ResolveGitHubToken(); } catch { }
+        refreshTokenStatus();
+
+        btnSaveToken.Click += delegate
+        {
+            string entered = StripControlChars(pwdGitHubToken.Password ?? "").Trim();
+            if (string.IsNullOrEmpty(entered))
+            {
+                MessageBox.Show(win, "Bitte einen gültigen GitHub-Token eingeben (oder 'Entfernen' klicken).", "GitHub-Token", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (SaveSecretFile(GitHubTokenFileName, entered))
+            {
+                pwdGitHubToken.Password = "";
+                refreshTokenStatus();
+                setStatus("🔒 GitHub-Token DPAPI-verschlüsselt gespeichert.", brush(34, 197, 94));
+            }
+            else
+            {
+                MessageBox.Show(win, "Token konnte nicht gespeichert werden. Details siehe Streamer.bot-Log.", "Fehler", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        };
+
+        btnClearToken.Click += delegate
+        {
+            if (SaveSecretFile(GitHubTokenFileName, ""))
+            {
+                pwdGitHubToken.Password = "";
+                refreshTokenStatus();
+                setStatus("🗑️ GitHub-Token entfernt.", brush(245, 158, 11));
+            }
         };
 
         // Language & Tokens
@@ -5378,7 +5574,7 @@ public class CPHInline
             string dailyReq = GetGlobalStringRaw(VarDailyRequests);
             int tokSum = GetGlobalInt(VarDailyInputTokens, 0) + GetGlobalInt(VarDailyOutputTokens, 0); string dailyTok = tokSum.ToString(CultureInfo.InvariantCulture);
             string totReq = GetGlobalStringRaw(VarTotalRequests);
-            bool keyOk = !string.IsNullOrEmpty(ReadLocalSecretFile(GetApiKeyFilePath()));
+            bool keyOk = !string.IsNullOrEmpty(ReadSecretFile(ApiKeyFileName));
             txtLiveBadge.Text = keyOk ? "🟢 API-KEY BEREIT" : "🔴 API-KEY FEHLT";
             txtLiveBadge.Foreground = keyOk ? brush(74, 222, 128) : brush(248, 113, 113);
             txtLiveBox.Text = "Provider: " + working.Provider + " (" + (string.IsNullOrEmpty(working.Model) ? GetDefaultModelForProvider(working.Provider) : working.Model) + ")\n"
