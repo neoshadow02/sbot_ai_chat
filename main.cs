@@ -2497,6 +2497,8 @@ public class CPHInline
         }
     }
 
+    private string _lastDownloadedUpdatePath = "";
+
     private bool SaveValidatedUpdatePackage(string importContent, string folderName, string targetFileKind, string displayVersion, string releaseUrl, string lang, bool sendChat, out string statusSummary)
     {
         statusSummary = "";
@@ -2550,6 +2552,7 @@ public class CPHInline
         }
 
         File.WriteAllText(filePath, importContent, Encoding.ASCII);
+        _lastDownloadedUpdatePath = filePath;
 
         bool copiedToClipboard = TryCopyToClipboard(importContent);
         CPH.LogInfo($"{LogTag} Downloaded v{displayVersion} {targetFileKind}.sb to '{SanitizeLogText(filePath)}' (clipboard: {copiedToClipboard}).");
@@ -5508,6 +5511,7 @@ public class CPHInline
         {
             runAsyncUpdateCheck(rbChanDev.IsChecked == true ? "dev" : "stable", true);
         };
+        Action saveCurrentSettings = null;
         btnDlUpd.Click += delegate
         {
             string ch = rbChanDev.IsChecked == true ? "dev" : "stable";
@@ -5532,6 +5536,17 @@ public class CPHInline
                         btnDlUpd.IsEnabled = true;
                         txtUpdResult.Text = sum;
                         setStatus(ok ? ("✅ Update geladen: " + dlVer) : "⚠️ Update-Download fehlgeschlagen.", ok ? brush(34, 197, 94) : brush(239, 68, 68));
+                        if (ok)
+                        {
+                            if (saveCurrentSettings != null) saveCurrentSettings();
+                            MessageBox.Show(
+                                win,
+                                "Update " + dlVer + " gespeichert (" + FormatChatSafePath(_lastDownloadedUpdatePath, false) + ") & in Zwischenablage kopiert!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.\n\nAlle Einstellungen wurden gespeichert und dieses Fenster wird jetzt automatisch geschlossen, damit der Import in Streamer.bot nicht hängt.",
+                                "Update heruntergeladen",
+                                MessageBoxButton.OK,
+                                MessageBoxImage.Information);
+                            win.Close();
+                        }
                     }));
                 }
                 catch { }
@@ -5558,6 +5573,17 @@ public class CPHInline
                         btnRollback.IsEnabled = true;
                         txtUpdResult.Text = sum;
                         setStatus(ok ? ("⏪ Rollback geladen: " + dlVer) : "⚠️ Rollback fehlgeschlagen.", ok ? brush(245, 158, 11) : brush(239, 68, 68));
+                        if (ok)
+                        {
+                            if (saveCurrentSettings != null) saveCurrentSettings();
+                            MessageBox.Show(
+                                win,
+                                "Rollback auf " + dlVer + " gespeichert (" + FormatChatSafePath(_lastDownloadedUpdatePath, false) + ") & in Zwischenablage kopiert!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.\n\nAlle Einstellungen wurden gespeichert und dieses Fenster wird jetzt automatisch geschlossen, damit der Import in Streamer.bot nicht hängt.",
+                                "Rollback bereit",
+                                MessageBoxButton.OK,
+                                MessageBoxImage.Information);
+                            win.Close();
+                        }
                     }));
                 }
                 catch { }
@@ -5960,7 +5986,7 @@ public class CPHInline
             bindToUi(working);
             setStatus("↺ Standardwerte geladen (noch nicht gespeichert).", brush(245, 158, 11));
         };
-        btnSave.Click += delegate
+        saveCurrentSettings = delegate
         {
             working.Enabled = chkEnabled.IsChecked == true;
             working.Provider = cmbProvider.SelectedItem != null ? cmbProvider.SelectedItem.ToString() : DefaultProvider;
@@ -6002,6 +6028,7 @@ public class CPHInline
                 MessageBox.Show(win, "Fehler beim Speichern von settings.json.", "Speicherfehler", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         };
+        btnSave.Click += delegate { saveCurrentSettings(); };
 
         return win;
     }
