@@ -581,6 +581,11 @@ python3 build_sb.py --verify-only
 
 ---
 
+### 🔐 Integritätsprüfung (SHA256SUMS)
+- Jeder Download von [import.sb](import.sb) oder [update.sb](update.sb) wird vom C#-Updater automatisch gegen die zugehörige [SHA256SUMS](SHA256SUMS) vom selben Release-Tag bzw. Commit-SHA geprüft. Bei einer Hash-Abweichung oder fehlender Prüfsumme wird der Download aus Sicherheitsgründen abgebrochen.
+
+---
+
 ## 📄 Lizenz
 
 Dieses Projekt steht unter der **Apache-2.0**-Lizenz – Details siehe [LICENSE](LICENSE).
