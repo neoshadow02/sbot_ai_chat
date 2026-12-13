@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "repo": "sbot_ai_chat",
+  "owner": "neoshadow02",
+  "name": "AI Chat Assistant",
+  "icon": "🤖",
+  "category": "Chat & Automation",
+  "description": "KI-gestützter Chat-Assistent mit konfigurierbaren Persönlichkeiten, Cooldowns, Filtern und sicherer API-Key-Verwaltung.",
+  "author": "neoshadow02",
+  "license": "MIT",
+  "version": "1.1.0-dev",
+  "visibility": "public",
+  "minStreamerBotVersion": "1.0.7",
+  "requires": {
+    "plugins": [],
+    "obs": false,
+    "ttsEngine": false,
+    "os": "windows"
+  },
+  "channels": {
+    "stable": "main",
+    "dev": "dev"
+  },
+  "packages": {
+    "import": "import.sb",
+    "update": "update.sb",
+    "sums": "SHA256SUMS"
+  },
+  "openGuiAction": "[AI Chat] - Settings GUI - Open GUI",
+  "vars": {
+    "scriptVersion": "AICHAT_script_version",
+    "updateChannel": "AICHAT_aiChatUpdateChannel",
+    "installedDevSha": "AICHAT_installed_dev_sha",
+    "language": "AICHAT_aiChatLanguage"
+  },
+  "hasOverlay": false,
+  "tags": [
+    "ai",
+    "chat",
+    "bot"
+  ],
+  "streamerBotVersionRange": ">=1.0.7 <2.0.0"
+}

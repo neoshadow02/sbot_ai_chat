@@ -261,7 +261,9 @@ namespace System.Windows.Controls
         public object SelectedItem { get; set; }
         public int SelectedIndex { get; set; } = -1;
         public event EventHandler SelectionChanged;
+        public event EventHandler MouseDoubleClick;
         public void RaiseSelectionChanged() { SelectionChanged?.Invoke(this, EventArgs.Empty); }
+        public void RaiseMouseDoubleClick() { MouseDoubleClick?.Invoke(this, EventArgs.Empty); }
     }
 
     public class Slider : UIElement
