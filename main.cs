@@ -66,7 +66,8 @@ public class CPHInline
     private const int MaxSha256SumsBytes = 64 * 1024;
 
     private const string LogTag = "[AIChat]";
-    private const string GlobalPrefix = "AICHAT_";
+    private const string GlobalPrefix = "sbot_ai_chat_";
+    private const string LegacyGlobalPrefix = "AICHAT_";
     private const string PluginsRootFolderName = "plugins";
     private const string PluginUpdatesFolderName = "updates";
     private const string PluginDataFolderName = "data";
@@ -4600,6 +4601,24 @@ public class CPHInline
         }
     }
 
+    private string GetLegacyOrCurrentGlobal(string unifiedKey)
+    {
+        string v = GetGlobalStringRaw(unifiedKey);
+        if (!string.IsNullOrWhiteSpace(v)) return v;
+        if (unifiedKey != null && unifiedKey.StartsWith(GlobalPrefix, StringComparison.Ordinal))
+            return GetGlobalStringRaw(LegacyGlobalPrefix + unifiedKey.Substring(GlobalPrefix.Length));
+        return "";
+    }
+
+    private string GetLegacyOrCurrentGlobalPreserveSpaces(string unifiedKey)
+    {
+        string v = GetGlobalStringPreserveSpaces(unifiedKey);
+        if (!string.IsNullOrWhiteSpace(v)) return v;
+        if (unifiedKey != null && unifiedKey.StartsWith(GlobalPrefix, StringComparison.Ordinal))
+            return GetGlobalStringPreserveSpaces(LegacyGlobalPrefix + unifiedKey.Substring(GlobalPrefix.Length));
+        return "";
+    }
+
     protected bool HasLegacySettings()
     {
         string[] legacyVars = new string[]
@@ -4612,12 +4631,12 @@ public class CPHInline
         };
         for (int i = 0; i < legacyVars.Length; i++)
         {
-            if (!string.IsNullOrWhiteSpace(GetGlobalStringRaw(legacyVars[i])))
+            if (!string.IsNullOrWhiteSpace(GetLegacyOrCurrentGlobal(legacyVars[i])))
                 return true;
         }
         for (int i = 0; i < AiMessageKeys.Length; i++)
         {
-            if (!string.IsNullOrWhiteSpace(GetGlobalStringPreserveSpaces(GlobalPrefix + AiMessageKeys[i])))
+            if (!string.IsNullOrWhiteSpace(GetLegacyOrCurrentGlobalPreserveSpaces(GlobalPrefix + AiMessageKeys[i])))
                 return true;
         }
         return false;
@@ -4631,39 +4650,39 @@ public class CPHInline
         int iVal;
         double dVal;
 
-        sVal = GetGlobalStringRaw(VarProvider); if (!string.IsNullOrEmpty(sVal)) target.Provider = NormalizeProvider(sVal);
-        sVal = GetGlobalStringRaw(VarModel); if (!string.IsNullOrEmpty(sVal)) target.Model = sVal;
-        sVal = GetGlobalStringRaw(VarFallbackModel); if (!string.IsNullOrEmpty(sVal)) target.FallbackModel = sVal;
-        sVal = GetGlobalStringRaw(VarApiUrl); if (!string.IsNullOrEmpty(sVal)) target.ApiUrl = sVal;
-        sVal = GetGlobalStringRaw(VarAllowInsecureLocalHttp); if (!string.IsNullOrEmpty(sVal)) target.AllowInsecureLocalHttp = ParseBoolString(sVal, target.AllowInsecureLocalHttp);
-        sVal = GetGlobalStringPreserveSpaces(VarSystemPrompt); if (!string.IsNullOrWhiteSpace(sVal)) target.SystemPrompt = sVal.Trim();
-        sVal = GetGlobalStringRaw(VarTemperature); if (!string.IsNullOrEmpty(sVal) && double.TryParse(sVal.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out dVal)) target.Temperature = dVal;
-        sVal = GetGlobalStringRaw(VarMaxOutputTokens); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxOutputTokens = iVal;
-        sVal = GetGlobalStringRaw(VarGeminiThinkingBudget); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.GeminiThinkingBudget = iVal;
-        sVal = GetGlobalStringRaw(VarMemoryMode); if (!string.IsNullOrEmpty(sVal)) target.MemoryMode = NormalizeMemoryMode(sVal);
-        sVal = GetGlobalStringRaw(VarMemoryTurns); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MemoryTurns = iVal;
-        sVal = GetGlobalStringRaw(VarMentionUser); if (!string.IsNullOrEmpty(sVal)) target.MentionUser = ParseBoolString(sVal, target.MentionUser);
-        sVal = GetGlobalStringRaw(VarStripMarkdown); if (!string.IsNullOrEmpty(sVal)) target.StripMarkdown = ParseBoolString(sVal, target.StripMarkdown);
-        sVal = GetGlobalStringRaw(VarMaxChatMessages); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxChatMessages = iVal;
-        sVal = GetGlobalStringRaw(VarTimeoutSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.TimeoutSeconds = iVal;
-        sVal = GetGlobalStringRaw(VarEnabled); if (!string.IsNullOrEmpty(sVal)) target.Enabled = ParseBoolString(sVal, target.Enabled);
-        sVal = GetGlobalStringRaw(VarAllowedRoles); if (!string.IsNullOrEmpty(sVal)) target.AllowedRoles = NormalizeAllowedRoles(sVal);
-        sVal = GetGlobalStringRaw(VarGlobalCooldownSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.GlobalCooldownSeconds = iVal;
-        sVal = GetGlobalStringRaw(VarUserCooldownSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.UserCooldownSeconds = iVal;
-        sVal = GetGlobalStringRaw(VarModBypassCooldown); if (!string.IsNullOrEmpty(sVal)) target.ModBypassCooldown = ParseBoolString(sVal, target.ModBypassCooldown);
-        sVal = GetGlobalStringRaw(VarMaxDailyRequests); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxDailyRequests = iVal;
-        sVal = GetGlobalStringRaw(VarMaxPromptLength); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxPromptLength = iVal;
-        sVal = GetGlobalStringRaw(VarLanguage); if (!string.IsNullOrEmpty(sVal)) target.Language = NormalizeLanguage(sVal);
-        sVal = GetGlobalStringRaw(VarUpdateChannel); if (!string.IsNullOrEmpty(sVal)) target.UpdateChannel = NormalizeUpdateChannel(sVal);
-        sVal = GetGlobalStringRaw(VarCheckForUpdates); if (!string.IsNullOrEmpty(sVal)) target.CheckForUpdates = ParseBoolString(sVal, target.CheckForUpdates);
-        sVal = GetGlobalStringRaw(VarUpdateNotifyChat); if (!string.IsNullOrEmpty(sVal)) target.UpdateNotifyChat = ParseBoolString(sVal, target.UpdateNotifyChat);
+        sVal = GetLegacyOrCurrentGlobal(VarProvider); if (!string.IsNullOrEmpty(sVal)) target.Provider = NormalizeProvider(sVal);
+        sVal = GetLegacyOrCurrentGlobal(VarModel); if (!string.IsNullOrEmpty(sVal)) target.Model = sVal;
+        sVal = GetLegacyOrCurrentGlobal(VarFallbackModel); if (!string.IsNullOrEmpty(sVal)) target.FallbackModel = sVal;
+        sVal = GetLegacyOrCurrentGlobal(VarApiUrl); if (!string.IsNullOrEmpty(sVal)) target.ApiUrl = sVal;
+        sVal = GetLegacyOrCurrentGlobal(VarAllowInsecureLocalHttp); if (!string.IsNullOrEmpty(sVal)) target.AllowInsecureLocalHttp = ParseBoolString(sVal, target.AllowInsecureLocalHttp);
+        sVal = GetLegacyOrCurrentGlobalPreserveSpaces(VarSystemPrompt); if (!string.IsNullOrWhiteSpace(sVal)) target.SystemPrompt = sVal.Trim();
+        sVal = GetLegacyOrCurrentGlobal(VarTemperature); if (!string.IsNullOrEmpty(sVal) && double.TryParse(sVal.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out dVal)) target.Temperature = dVal;
+        sVal = GetLegacyOrCurrentGlobal(VarMaxOutputTokens); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxOutputTokens = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarGeminiThinkingBudget); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.GeminiThinkingBudget = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarMemoryMode); if (!string.IsNullOrEmpty(sVal)) target.MemoryMode = NormalizeMemoryMode(sVal);
+        sVal = GetLegacyOrCurrentGlobal(VarMemoryTurns); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MemoryTurns = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarMentionUser); if (!string.IsNullOrEmpty(sVal)) target.MentionUser = ParseBoolString(sVal, target.MentionUser);
+        sVal = GetLegacyOrCurrentGlobal(VarStripMarkdown); if (!string.IsNullOrEmpty(sVal)) target.StripMarkdown = ParseBoolString(sVal, target.StripMarkdown);
+        sVal = GetLegacyOrCurrentGlobal(VarMaxChatMessages); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxChatMessages = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarTimeoutSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.TimeoutSeconds = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarEnabled); if (!string.IsNullOrEmpty(sVal)) target.Enabled = ParseBoolString(sVal, target.Enabled);
+        sVal = GetLegacyOrCurrentGlobal(VarAllowedRoles); if (!string.IsNullOrEmpty(sVal)) target.AllowedRoles = NormalizeAllowedRoles(sVal);
+        sVal = GetLegacyOrCurrentGlobal(VarGlobalCooldownSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.GlobalCooldownSeconds = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarUserCooldownSeconds); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.UserCooldownSeconds = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarModBypassCooldown); if (!string.IsNullOrEmpty(sVal)) target.ModBypassCooldown = ParseBoolString(sVal, target.ModBypassCooldown);
+        sVal = GetLegacyOrCurrentGlobal(VarMaxDailyRequests); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxDailyRequests = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarMaxPromptLength); if (!string.IsNullOrEmpty(sVal) && int.TryParse(sVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out iVal)) target.MaxPromptLength = iVal;
+        sVal = GetLegacyOrCurrentGlobal(VarLanguage); if (!string.IsNullOrEmpty(sVal)) target.Language = NormalizeLanguage(sVal);
+        sVal = GetLegacyOrCurrentGlobal(VarUpdateChannel); if (!string.IsNullOrEmpty(sVal)) target.UpdateChannel = NormalizeUpdateChannel(sVal);
+        sVal = GetLegacyOrCurrentGlobal(VarCheckForUpdates); if (!string.IsNullOrEmpty(sVal)) target.CheckForUpdates = ParseBoolString(sVal, target.CheckForUpdates);
+        sVal = GetLegacyOrCurrentGlobal(VarUpdateNotifyChat); if (!string.IsNullOrEmpty(sVal)) target.UpdateNotifyChat = ParseBoolString(sVal, target.UpdateNotifyChat);
 
         if (target.CustomMessages == null)
             target.CustomMessages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < AiMessageKeys.Length; i++)
         {
             string k = AiMessageKeys[i];
-            string custom = GetGlobalStringPreserveSpaces(GlobalPrefix + k);
+            string custom = GetLegacyOrCurrentGlobalPreserveSpaces(GlobalPrefix + k);
             if (!string.IsNullOrWhiteSpace(custom))
                 target.CustomMessages[k] = custom;
         }
@@ -5488,7 +5507,7 @@ public class CPHInline
                     <TextBlock Text=""➕ Freie Global-Variable setzen"" FontWeight=""Bold"" FontSize=""11.5"" Foreground=""#C4C4DC"" Margin=""0,0,0,6""/>
                     <Grid Margin=""0,0,0,6"">
                       <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""6""/><ColumnDefinition Width=""82""/></Grid.ColumnDefinitions>
-                      <TextBox x:Name=""TxtCustomVarKey"" Grid.Column=""0"" Style=""{StaticResource DarkTextBox}"" FontFamily=""Consolas"" ToolTip=""Variablenname (z. B. AICHAT_Custom)""/>
+                      <TextBox x:Name=""TxtCustomVarKey"" Grid.Column=""0"" Style=""{StaticResource DarkTextBox}"" FontFamily=""Consolas"" ToolTip=""Variablenname (z. B. sbot_ai_chat_custom)""/>
                       <ComboBox x:Name=""CmbCustomVarType"" Grid.Column=""2"" Style=""{StaticResource DarkComboBox}""/>
                     </Grid>
                     <Grid>
@@ -6184,7 +6203,7 @@ public class CPHInline
                             {
                                 string _uRemSha = _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase) ? _uRemClean.Substring(4).Trim() : ((_uRemClean.LastIndexOf('(') >= 0 && _uRemClean.LastIndexOf(')') > _uRemClean.LastIndexOf('(') + 1) ? _uRemClean.Substring(_uRemClean.LastIndexOf('(') + 1, _uRemClean.LastIndexOf(')') - _uRemClean.LastIndexOf('(') - 1).Trim() : _uRemClean); if (_uRemSha.Length > 7) _uRemSha = _uRemSha.Substring(0, 7);
                                 string _uLocSha = "";
-                                try { _uLocSha = (CPH.GetGlobalVar<string>("AICHAT_installed_dev_sha", true) ?? "").Trim(); } catch { }
+                                try { _uLocSha = (CPH.GetGlobalVar<string>(GlobalPrefix + "installed_dev_sha", true) ?? "").Trim(); } catch { }
                                 string _uLocShort = _uLocSha.Length >= 7 ? _uLocSha.Substring(0, 7).ToLowerInvariant() : (_uLocSha.Length > 0 ? _uLocSha.ToLowerInvariant() : "unbekannt");
                                 txtUpdBannerVer.Text = "v" + ScriptVersion + " • Commit " + _uLocShort + " (DEV)";
                                 txtUpdBannerRemote.Text = "Remote-Version: v" + ScriptVersion + " • Commit " + _uRemSha + " (DEV)";

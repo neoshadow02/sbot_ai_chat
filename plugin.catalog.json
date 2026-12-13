@@ -28,10 +28,10 @@
   },
   "openGuiAction": "[AI Chat] - Settings GUI - Open GUI",
   "vars": {
-    "scriptVersion": "AICHAT_script_version",
-    "updateChannel": "AICHAT_aiChatUpdateChannel",
-    "installedDevSha": "AICHAT_installed_dev_sha",
-    "language": "AICHAT_aiChatLanguage"
+    "scriptVersion": "sbot_ai_chat_script_version",
+    "updateChannel": "sbot_ai_chat_aiChatUpdateChannel",
+    "installedDevSha": "sbot_ai_chat_installed_dev_sha",
+    "language": "sbot_ai_chat_aiChatLanguage"
   },
   "hasOverlay": false,
   "tags": [
