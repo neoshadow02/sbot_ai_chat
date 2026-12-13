@@ -35,6 +35,7 @@ public class MockCPH
     public Dictionary<string, object> Args = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, object> Globals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, object> TempGlobals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, Dictionary<string, object>> UserVars = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
     public List<string> SentMessages = new List<string>();
     public List<string> Logs = new List<string>();
     public MockTwitchUser ConnectedBroadcaster = null;
@@ -49,6 +50,52 @@ public class MockCPH
     {
         if (string.IsNullOrEmpty(userId)) return null;
         return ExtendedUsers.TryGetValue(userId, out var info) ? info : null;
+    }
+
+    public void SetMockUserVar(string userKey, string varName, object value)
+    {
+        if (!UserVars.TryGetValue(userKey, out var d))
+        {
+            d = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            UserVars[userKey] = d;
+        }
+        d[varName] = value;
+    }
+
+    public T GetTwitchUserVarById<T>(string userId, string varName, bool persisted = true)
+    {
+        if (!string.IsNullOrEmpty(userId) && UserVars.TryGetValue(userId, out var d) && d.TryGetValue(varName, out var raw) && raw != null)
+        {
+            if (raw is T typed) return typed;
+            try { return (T)Convert.ChangeType(raw, typeof(T)); } catch { }
+        }
+        return default(T);
+    }
+
+    public T GetTwitchUserVar<T>(string userName, string varName, bool persisted = true)
+    {
+        if (!string.IsNullOrEmpty(userName) && UserVars.TryGetValue(userName, out var d) && d.TryGetValue(varName, out var raw) && raw != null)
+        {
+            if (raw is T typed) return typed;
+            try { return (T)Convert.ChangeType(raw, typeof(T)); } catch { }
+        }
+        return default(T);
+    }
+
+    public List<MockGlobalVariableValue> GetTwitchUserVarValues(bool persisted = true)
+    {
+        var list = new List<MockGlobalVariableValue>();
+        if (!persisted) return list;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ud in UserVars.Values)
+        {
+            foreach (var kv in ud)
+            {
+                if (seen.Add(kv.Key))
+                    list.Add(new MockGlobalVariableValue { VariableName = kv.Key, Value = kv.Value, LastWrite = DateTime.UtcNow });
+            }
+        }
+        return list;
     }
 
     public bool TryGetArg<T>(string argName, out T value)
@@ -1216,6 +1263,19 @@ public class Program
                     Assert(bot.Execute(), "Execute with DebugMode returned false");
                     Assert(bot.CPH.Logs.Exists(l => l.Contains("[DEBUG] Sent SystemPrompt: Aktuelles Spiel: Hollow Knight: Silksong")), "DebugMode must log resolved SystemPrompt");
                     Assert(bot.CPH.Logs.Exists(l => l.Contains("[DEBUG] Sent UserPrompt: Welches Spiel läuft?")), "DebugMode must log sent UserPrompt");
+
+                    // User Variables (%user:varName%, ~user:varName~, fallback %varName%, catalog discovery & secret block)
+                    bot.CPH.Args["userId"] = "u-link-2";
+                    bot.CPH.Args["userName"] = "link";
+                    bot.CPH.SetMockUserVar("u-link-2", "rupees", 750);
+                    bot.CPH.SetMockUserVar("link", "customTitle", "Held der Zeit");
+                    bot.CPH.SetMockUserVar("u-link-2", "userSecretToken", "TOP_SECRET_USER");
+                    string userVarResolved = bot.TestResolveSystemPromptVariables("Rubine: %user:rupees% | Titel: ~user:customTitle~ | Fallback: %rupees% | Secret: %user:userSecretToken%", "Link");
+                    Assert(userVarResolved == "Rubine: 750 | Titel: Held der Zeit | Fallback: 750 | Secret: %user:userSecretToken%", "User variable resolution failed: " + userVarResolved);
+                    var tokensWithUser = bot.TestCollectPromptVarTokens();
+                    Assert(tokensWithUser.Contains("%user:rupees%"), "Catalog must include %user:rupees%");
+                    Assert(tokensWithUser.Contains("%user:customTitle%"), "Catalog must discover live user var %user:customTitle%");
+                    Assert(!tokensWithUser.Contains("%user:userSecretToken%"), "Catalog must exclude sensitive user var");
                 });
             }
         }

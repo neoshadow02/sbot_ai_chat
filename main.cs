@@ -1705,6 +1705,7 @@ public class CPHInline
     }
 
     private const int MaxResolvedVarLength = 500;
+    private static readonly Regex PromptUserVarRegex = new Regex(@"(?:%|~)user:([A-Za-z0-9_.\-]+)(?:%|~)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex PromptGlobalVarRegex = new Regex(@"~([A-Za-z0-9_.\-]+)~", RegexOptions.Compiled);
     private static readonly Regex PromptArgVarRegex = new Regex(@"%([A-Za-z0-9_.\-]+)%", RegexOptions.Compiled);
 
@@ -1849,6 +1850,65 @@ public class CPHInline
         catch { }
     }
 
+    private object InvokeGenericUserVarMethod(string methodName, string userKey, string varName, bool persisted)
+    {
+        if (string.IsNullOrWhiteSpace(userKey) || string.IsNullOrWhiteSpace(varName)) return null;
+        try
+        {
+            var methods = CPH.GetType().GetMethods();
+            for (int i = 0; i < methods.Length; i++)
+            {
+                var m = methods[i];
+                if (m.Name != methodName || !m.IsGenericMethodDefinition) continue;
+                var pars = m.GetParameters();
+                if (pars.Length == 3 &&
+                    pars[0].ParameterType == typeof(string) &&
+                    pars[1].ParameterType == typeof(string) &&
+                    pars[2].ParameterType == typeof(bool))
+                {
+                    var closed = m.MakeGenericMethod(typeof(object));
+                    return closed.Invoke(CPH, new object[] { userKey, varName, persisted });
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private bool TryResolveUserVarValue(string varName, string userName, out string resolved)
+    {
+        resolved = null;
+        if (string.IsNullOrWhiteSpace(varName) || IsSensitiveVariableName(varName)) return false;
+
+        string userId = GetArgString("userId");
+        string userLogin = GetArgString("userName");
+        if (string.IsNullOrWhiteSpace(userLogin)) userLogin = userName;
+
+        bool[] persistedOrder = new bool[] { true, false };
+        for (int p = 0; p < persistedOrder.Length; p++)
+        {
+            bool persisted = persistedOrder[p];
+            object val = null;
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                val = InvokeGenericUserVarMethod("GetTwitchUserVarById", userId, varName, persisted);
+                if (val == null) val = InvokeGenericUserVarMethod("GetYouTubeUserVarById", userId, varName, persisted);
+            }
+            if (val == null && !string.IsNullOrWhiteSpace(userLogin))
+            {
+                val = InvokeGenericUserVarMethod("GetTwitchUserVar", userLogin, varName, persisted);
+                if (val == null) val = InvokeGenericUserVarMethod("GetYouTubeUserVar", userLogin, varName, persisted);
+                if (val == null) val = InvokeGenericUserVarMethod("GetUserVar", userLogin, varName, persisted);
+            }
+            if (val != null)
+            {
+                resolved = SanitizeResolvedVarValue(val);
+                if (resolved != null) return true;
+            }
+        }
+        return false;
+    }
+
     private bool TryResolveArgOrFallbackValue(string varName, string userName, BroadcasterChannelSnapshot bcSnap, out string resolved)
     {
         resolved = null;
@@ -1912,8 +1972,10 @@ public class CPHInline
             return true;
         }
 
-        // Fallback to Global Variables (persisted, then temporary)
-        return TryResolveGlobalVarValue(varName, out resolved);
+        // Fallback to Global Variables (persisted, then temporary), then User Variables
+        if (TryResolveGlobalVarValue(varName, out resolved))
+            return true;
+        return TryResolveUserVarValue(varName, userName, out resolved);
     }
 
     protected string ResolveSystemPromptVariables(string systemPrompt, string userName)
@@ -1922,7 +1984,15 @@ public class CPHInline
 
         var bcSnap = new BroadcasterChannelSnapshot();
 
-        string result = PromptGlobalVarRegex.Replace(systemPrompt, match =>
+        string result = PromptUserVarRegex.Replace(systemPrompt, match =>
+        {
+            string varName = match.Groups[1].Value;
+            if (TryResolveUserVarValue(varName, userName, out string val))
+                return val;
+            return match.Value;
+        });
+
+        result = PromptGlobalVarRegex.Replace(result, match =>
         {
             string varName = match.Groups[1].Value;
             if (TryResolveGlobalVarValue(varName, out string val))
@@ -2037,6 +2107,57 @@ public class CPHInline
 
         loadGlobals(true, "Global");
         loadGlobals(false, "Temp");
+
+        // 3. Streamer.bot User Variables (live discovery if supported + common user vars)
+        Action<string, bool, string> loadUserVarNames = (methodName, persisted, badge) =>
+        {
+            try
+            {
+                var method = CPH.GetType().GetMethod(methodName, new[] { typeof(bool) });
+                if (method == null) return;
+                var rawList = method.Invoke(CPH, new object[] { persisted }) as System.Collections.IEnumerable;
+                if (rawList == null) return;
+
+                var names = new List<string>();
+                foreach (object item in rawList)
+                {
+                    if (item == null) continue;
+                    var itemType = item.GetType();
+                    var nameProp = itemType.GetProperty("VariableName") ?? itemType.GetProperty("Name");
+                    string varName = nameProp != null ? nameProp.GetValue(item, null) as string : item as string;
+                    if (string.IsNullOrWhiteSpace(varName) || IsSensitiveVariableName(varName)) continue;
+                    names.Add(varName);
+                }
+                names.Sort(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < names.Count; i++)
+                    addEntry(names[i], "%user:" + names[i] + "%", badge, "User-Variable des Chatters", "");
+            }
+            catch { }
+        };
+        loadUserVarNames("GetTwitchUserVarValues", true, "User");
+        loadUserVarNames("GetTwitchUserVarValues", false, "UserTemp");
+        loadUserVarNames("GetUserVarValues", true, "User");
+        loadUserVarNames("GetUserVarValues", false, "UserTemp");
+
+        var commonUserVars = new[]
+        {
+            new[] { "points", "Punkte / Währung des Chatters" },
+            new[] { "rupees", "Rubine / Kanalwährung des Chatters" },
+            new[] { "coins", "Coins / Währung des Chatters" },
+            new[] { "watchtime", "Watchtime des Chatters" },
+            new[] { "messages", "Anzahl Chat-Nachrichten des Chatters" },
+            new[] { "rank", "Aktueller Rang des Chatters" },
+            new[] { "level", "Aktuelles Level des Chatters" },
+            new[] { "xp", "Erfahrungspunkte des Chatters" },
+            new[] { "wins", "Gewinne des Chatters" },
+            new[] { "deaths", "Tode / Counter des Chatters" },
+            new[] { "streak", "Aktuelle Streak des Chatters" }
+        };
+        for (int i = 0; i < commonUserVars.Length; i++)
+        {
+            string uName = commonUserVars[i][0];
+            addEntry(uName, "%user:" + uName + "%", "User", commonUserVars[i][1], "");
+        }
 
         return entries;
     }
@@ -5260,7 +5381,7 @@ public class CPHInline
             </Grid>
             <ListBox x:Name=""LstPromptVars"" Height=""108"" Visibility=""Collapsed"" Background=""#16161F"" BorderBrush=""#30303E"" Foreground=""#E2E2F0"" FontFamily=""Consolas"" FontSize=""11"" Margin=""0,0,0,8"" ToolTip=""Doppelklick oder '+ Einfügen' fügt die Variable an der Cursor-Position ein""/>
             <TextBox x:Name=""TxtSystemPrompt"" Style=""{StaticResource DarkTextBox}"" AcceptsReturn=""True"" TextWrapping=""Wrap"" Height=""125"" VerticalContentAlignment=""Top"" Margin=""0,0,0,4""/>
-            <TextBlock Text=""Platzhalter: %arg% (Action-Argumente) · ~globalVar~ (Globale Variablen)"" Style=""{StaticResource HintStyle}"" FontSize=""10.5"" Margin=""0,0,0,10""/>
+            <TextBlock Text=""Platzhalter: %arg% (Argumente) · ~globalVar~ (Global) · %user:varName% (User-Variable)"" Style=""{StaticResource HintStyle}"" FontSize=""10.5"" Margin=""0,0,0,10""/>
 
             <Grid Margin=""0,0,0,10""><Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""90""/><ColumnDefinition Width=""14""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""90""/></Grid.ColumnDefinitions>
               <TextBlock Text=""Temperatur (0.0–2.0)"" VerticalAlignment=""Center""/>
@@ -5692,6 +5813,13 @@ public class CPHInline
             string query = (txtPromptVarSearch.Text ?? "").Trim();
             lstPromptVars.Items.Clear();
             filteredPromptVars.Clear();
+            bool hasExactUserVar = false;
+            string cleanUserQuery = query;
+            if (cleanUserQuery.StartsWith("user:", StringComparison.OrdinalIgnoreCase))
+                cleanUserQuery = cleanUserQuery.Substring(5);
+            cleanUserQuery = cleanUserQuery.Trim('%', '~', ' ');
+            string customUserToken = "%user:" + cleanUserQuery + "%";
+
             for (int i = 0; i < allPromptVars.Count; i++)
             {
                 PromptVarEntry entry = allPromptVars[i];
@@ -5704,7 +5832,26 @@ public class CPHInline
                 {
                     filteredPromptVars.Add(entry);
                     lstPromptVars.Items.Add(entry.DisplayText);
+                    if (string.Equals(entry.InsertToken, customUserToken, StringComparison.OrdinalIgnoreCase))
+                        hasExactUserVar = true;
                 }
+            }
+            if (!string.IsNullOrEmpty(cleanUserQuery) &&
+                !hasExactUserVar &&
+                !IsSensitiveVariableName(cleanUserQuery) &&
+                Regex.IsMatch(cleanUserQuery, @"^[A-Za-z0-9_.\-]+$"))
+            {
+                var customEntry = new PromptVarEntry
+                {
+                    Name = cleanUserQuery,
+                    InsertToken = customUserToken,
+                    Source = "User",
+                    Description = "Eigene User-Variable des Chatters",
+                    Preview = "",
+                    DisplayText = "[User] " + customUserToken + "  —  Eigene User-Variable des Chatters"
+                };
+                filteredPromptVars.Add(customEntry);
+                lstPromptVars.Items.Add(customEntry.DisplayText);
             }
             if (lstPromptVars.Items.Count > 0 && lstPromptVars.SelectedIndex < 0)
                 lstPromptVars.SelectedIndex = 0;
