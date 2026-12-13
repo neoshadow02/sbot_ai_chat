@@ -283,17 +283,22 @@ public class CPHInline
             string rawInput = GetArgString("rawInput");
             string userName = ResolveDisplayUserName();
             string userKey = ResolveUserCooldownKey(userName);
+            LogDebug($"Execute: user='{userName}', rawInputLen={(rawInput != null ? rawInput.Length : 0)}, provider='{cfg.Provider}', model='{cfg.Model}'");
 
             // Empty input -> show usage
             if (string.IsNullOrWhiteSpace(rawInput))
             {
+                LogDebug("Execute aborted: empty rawInput -> sending usage.");
                 SafeSendMessage(Msg("aiChatMsgUsage", lang).Replace("%user%", SanitizeUserName(userName)));
                 return true;
             }
 
             // Check exact subcommands before treating input as an AI prompt
             if (TryHandleSubcommand(rawInput, lang, cfg, userName))
+            {
+                LogDebug($"Execute handled as subcommand: '{rawInput.Trim()}'");
                 return true;
+            }
 
             // Scheduled 24h update check (non-blocking relative to normal chat; max once per 24h)
             TryRunScheduledUpdateCheck(lang);
@@ -301,6 +306,7 @@ public class CPHInline
             // Kill-switch check
             if (!IsAiChatRuntimeEnabled(cfg.ConfigEnabled))
             {
+                LogDebug("Execute blocked: AI chat runtime is disabled (kill-switch).");
                 SafeSendMessage(Msg("aiChatMsgDisabled", lang).Replace("%user%", SanitizeUserName(userName)));
                 return true;
             }
@@ -308,6 +314,7 @@ public class CPHInline
             // Defense-in-depth role check
             if (!HasAllowedRole(cfg.AllowedRoles))
             {
+                LogDebug($"Execute blocked: user '{userName}' lacks required role '{cfg.AllowedRoles}'.");
                 SafeSendMessage(Msg("aiChatMsgRoleDenied", lang)
                     .Replace("%user%", SanitizeUserName(userName))
                     .Replace("%role%", FormatRoleLabel(cfg.AllowedRoles)));
@@ -378,6 +385,7 @@ public class CPHInline
 
             if (remainingGlobal > 0)
             {
+                LogDebug($"Execute blocked: global cooldown active ({remainingGlobal}s remaining).");
                 SafeSendMessage(Msg("aiChatMsgGlobalCooldown", lang)
                     .Replace("%user%", SanitizeUserName(userName))
                     .Replace("%seconds%", remainingGlobal.ToString(CultureInfo.InvariantCulture)));
@@ -386,6 +394,7 @@ public class CPHInline
 
             if (remainingUser > 0)
             {
+                LogDebug($"Execute blocked: user cooldown active for '{userName}' ({remainingUser}s remaining).");
                 SafeSendMessage(Msg("aiChatMsgUserCooldown", lang)
                     .Replace("%user%", SanitizeUserName(userName))
                     .Replace("%seconds%", remainingUser.ToString(CultureInfo.InvariantCulture)));
@@ -403,6 +412,7 @@ public class CPHInline
 
             if (busy)
             {
+                LogDebug("Execute blocked: another AI request is currently in flight.");
                 SafeSendMessage(Msg("aiChatMsgBusy", lang).Replace("%user%", SanitizeUserName(userName)));
                 return true;
             }
@@ -425,9 +435,17 @@ public class CPHInline
                 return true;
             }
 
-            // Perform HTTP AI call OUTSIDE StateLock
-            string effectiveModel = cfg.Model;
-            AiCallResult result = InvokeAiProvider(cfg, endpointUrl, apiKey, userName, prompt, historySnapshot);
+            // Perform HTTP AI call OUTSIDE StateLock (resolve Streamer.bot variables in SystemPrompt per request)
+            string resolvedSystemPrompt = ResolveSystemPromptVariables(cfg.SystemPrompt, userName);
+            AiConfig requestCfg = CloneConfigWithSystemPrompt(cfg, resolvedSystemPrompt);
+            if (IsDebugModeEnabled())
+            {
+                CPH.LogInfo($"{LogTag} [DEBUG] Provider={requestCfg.Provider}, Model={requestCfg.Model}, User={SanitizeLogText(userName)}");
+                CPH.LogInfo($"{LogTag} [DEBUG] Sent SystemPrompt: {SanitizeLogText(RedactSecret(resolvedSystemPrompt ?? "", apiKey))}");
+                CPH.LogInfo($"{LogTag} [DEBUG] Sent UserPrompt: {SanitizeLogText(RedactSecret(prompt ?? "", apiKey))}");
+            }
+            string effectiveModel = requestCfg.Model;
+            AiCallResult result = InvokeAiProvider(requestCfg, endpointUrl, apiKey, userName, prompt, historySnapshot);
 
             // Automatic fallback model on transient overload (503/502/504/529) or rate-limit/quota (429)
             if (!result.Success &&
@@ -435,7 +453,7 @@ public class CPHInline
                 !string.IsNullOrWhiteSpace(cfg.FallbackModel) &&
                 !string.Equals(cfg.FallbackModel, cfg.Model, StringComparison.OrdinalIgnoreCase))
             {
-                AiConfig fallbackCfg = CloneConfigWithModel(cfg, cfg.FallbackModel);
+                AiConfig fallbackCfg = CloneConfigWithModel(requestCfg, cfg.FallbackModel);
                 if (TryResolveEndpointUrl(fallbackCfg, out string fallbackUrl, out string fallbackUrlError))
                 {
                     CPH.LogWarn($"{LogTag} Primary model '{cfg.Model}' unavailable/rate-limited ({SanitizeLogText(RedactSecret(result.ErrorDetail, apiKey))}); falling back to '{fallbackCfg.Model}'.");
@@ -494,6 +512,7 @@ public class CPHInline
             CPH.SetArgument("aiOutputTokens", result.OutputTokens);
 
             // Send formatted response to chat (split safely if configured for up to 2 messages)
+            LogDebug($"AI Reply ({effectiveModel}, history={(historySnapshot != null ? historySnapshot.Count : 0)} turns): {cleanReply}");
             SendAiReplyToChat(cleanReply, userName, cfg.MentionUser, cfg.MaxChatMessages);
             CPH.LogInfo($"{LogTag} Responded to '{SanitizeLogText(userName)}' via {cfg.Provider}/{effectiveModel} (in:{result.InputTokens}, out:{result.OutputTokens}).");
         }
@@ -1654,6 +1673,372 @@ public class CPHInline
             MaxDailyRequests = source.MaxDailyRequests,
             MaxPromptLength = source.MaxPromptLength
         };
+    }
+
+    private AiConfig CloneConfigWithSystemPrompt(AiConfig source, string resolvedSystemPrompt)
+    {
+        return new AiConfig
+        {
+            Provider = source.Provider,
+            Model = source.Model,
+            FallbackModel = source.FallbackModel,
+            ApiUrl = source.ApiUrl,
+            AllowInsecureLocalHttp = source.AllowInsecureLocalHttp,
+            SystemPrompt = resolvedSystemPrompt,
+            Temperature = source.Temperature,
+            MaxOutputTokens = source.MaxOutputTokens,
+            GeminiThinkingBudget = source.GeminiThinkingBudget,
+            MemoryMode = source.MemoryMode,
+            MemoryTurns = source.MemoryTurns,
+            MentionUser = source.MentionUser,
+            StripMarkdown = source.StripMarkdown,
+            MaxChatMessages = source.MaxChatMessages,
+            TimeoutSeconds = source.TimeoutSeconds,
+            ConfigEnabled = source.ConfigEnabled,
+            AllowedRoles = source.AllowedRoles,
+            GlobalCooldownSeconds = source.GlobalCooldownSeconds,
+            UserCooldownSeconds = source.UserCooldownSeconds,
+            ModBypassCooldown = source.ModBypassCooldown,
+            MaxDailyRequests = source.MaxDailyRequests,
+            MaxPromptLength = source.MaxPromptLength
+        };
+    }
+
+    private const int MaxResolvedVarLength = 500;
+    private static readonly Regex PromptGlobalVarRegex = new Regex(@"~([A-Za-z0-9_.\-]+)~", RegexOptions.Compiled);
+    private static readonly Regex PromptArgVarRegex = new Regex(@"%([A-Za-z0-9_.\-]+)%", RegexOptions.Compiled);
+
+    protected sealed class PromptVarEntry
+    {
+        public string Name;
+        public string InsertToken;
+        public string Source;
+        public string Description;
+        public string Preview;
+        public string DisplayText;
+    }
+
+    protected static bool IsSensitiveVariableName(string varName)
+    {
+        if (string.IsNullOrWhiteSpace(varName)) return false;
+        string lower = varName.Trim().ToLowerInvariant();
+        return lower.Contains("apikey") ||
+               lower.Contains("api_key") ||
+               lower.Contains("secret") ||
+               lower.Contains("token") ||
+               lower.Contains("password") ||
+               lower.Contains("passwd") ||
+               lower.Contains("bearer") ||
+               lower.Contains("cookie") ||
+               lower.Contains("auth");
+    }
+
+    private string SanitizeResolvedVarValue(object raw)
+    {
+        if (raw == null) return null;
+        string text = raw is IFormattable formattable
+            ? formattable.ToString(null, CultureInfo.InvariantCulture)
+            : raw.ToString();
+        if (text == null) return null;
+        text = StripControlChars(text).Trim();
+        if (text.Length > MaxResolvedVarLength)
+            text = text.Substring(0, MaxResolvedVarLength) + "...";
+        return text;
+    }
+
+    private bool TryResolveGlobalVarValue(string varName, out string resolved)
+    {
+        resolved = null;
+        if (string.IsNullOrWhiteSpace(varName) || IsSensitiveVariableName(varName)) return false;
+        try
+        {
+            object pVal = CPH.GetGlobalVar<object>(varName, true);
+            if (pVal != null)
+            {
+                resolved = SanitizeResolvedVarValue(pVal);
+                return resolved != null;
+            }
+        }
+        catch { }
+
+        try
+        {
+            object tVal = CPH.GetGlobalVar<object>(varName, false);
+            if (tVal != null)
+            {
+                resolved = SanitizeResolvedVarValue(tVal);
+                return resolved != null;
+            }
+        }
+        catch { }
+
+        return false;
+    }
+
+    private bool IsDebugModeEnabled()
+    {
+        try
+        {
+            AiPluginSettings js = LoadSettingsFromDiskCached();
+            return js != null && js.DebugMode;
+        }
+        catch { return false; }
+    }
+
+    private void LogDebug(string message)
+    {
+        if (string.IsNullOrEmpty(message) || !IsDebugModeEnabled()) return;
+        try { CPH.LogInfo($"{LogTag} [DEBUG] {SanitizeLogText(message)}"); } catch { }
+    }
+
+    private sealed class BroadcasterChannelSnapshot
+    {
+        public bool Loaded;
+        public string BroadcasterName;
+        public string Game;
+        public string Title;
+    }
+
+    private void EnsureBroadcasterSnapshot(BroadcasterChannelSnapshot snap)
+    {
+        if (snap == null || snap.Loaded) return;
+        snap.Loaded = true;
+        try
+        {
+            var bc = CPH.TwitchGetBroadcaster();
+            if (bc == null) return;
+
+            var bcType = bc.GetType();
+            var bcNameProp = bcType.GetProperty("UserName") ?? bcType.GetProperty("UserLogin");
+            var bcNameField = bcType.GetField("UserName") ?? bcType.GetField("UserLogin");
+            string bcName = bcNameProp != null ? bcNameProp.GetValue(bc, null) as string : (bcNameField != null ? bcNameField.GetValue(bc) as string : null);
+            if (!string.IsNullOrWhiteSpace(bcName)) snap.BroadcasterName = bcName;
+
+            var bcIdProp = bcType.GetProperty("UserId");
+            var bcIdField = bcType.GetField("UserId");
+            string bcId = bcIdProp != null ? bcIdProp.GetValue(bc, null) as string : (bcIdField != null ? bcIdField.GetValue(bc) as string : null);
+            if (string.IsNullOrWhiteSpace(bcId)) return;
+
+            var extMethod = CPH.GetType().GetMethod("TwitchGetExtendedUserInfoById", new[] { typeof(string) });
+            if (extMethod == null) return;
+            object ext = extMethod.Invoke(CPH, new object[] { bcId });
+            if (ext == null) return;
+
+            var extType = ext.GetType();
+            Func<string, string> readStr = propName =>
+            {
+                var p = extType.GetProperty(propName);
+                if (p != null) return p.GetValue(ext, null) as string;
+                var f = extType.GetField(propName);
+                if (f != null) return f.GetValue(ext) as string;
+                return null;
+            };
+
+            string game = readStr("Game");
+            if (!string.IsNullOrWhiteSpace(game)) snap.Game = game;
+
+            string title = readStr("ChannelTitle") ?? readStr("Title");
+            if (!string.IsNullOrWhiteSpace(title)) snap.Title = title;
+
+            if (string.IsNullOrWhiteSpace(snap.BroadcasterName))
+            {
+                string extName = readStr("UserName") ?? readStr("UserLogin");
+                if (!string.IsNullOrWhiteSpace(extName)) snap.BroadcasterName = extName;
+            }
+        }
+        catch { }
+    }
+
+    private bool TryResolveArgOrFallbackValue(string varName, string userName, BroadcasterChannelSnapshot bcSnap, out string resolved)
+    {
+        resolved = null;
+        if (string.IsNullOrWhiteSpace(varName) || IsSensitiveVariableName(varName)) return false;
+
+        try
+        {
+            if (CPH.TryGetArg<object>(varName, out object argVal) && argVal != null)
+            {
+                resolved = SanitizeResolvedVarValue(argVal);
+                return resolved != null;
+            }
+        }
+        catch { }
+
+        // Built-in fallbacks
+        string lower = varName.ToLowerInvariant();
+        if (lower == "user" || lower == "username")
+        {
+            if (!string.IsNullOrWhiteSpace(userName))
+            {
+                resolved = SanitizeResolvedVarValue(userName);
+                return resolved != null;
+            }
+        }
+        else if (lower == "game" || lower == "gamename" || lower == "category")
+        {
+            EnsureBroadcasterSnapshot(bcSnap);
+            if (!string.IsNullOrWhiteSpace(bcSnap.Game))
+            {
+                resolved = SanitizeResolvedVarValue(bcSnap.Game);
+                return resolved != null;
+            }
+        }
+        else if (lower == "title" || lower == "streamtitle" || lower == "channeltitle")
+        {
+            EnsureBroadcasterSnapshot(bcSnap);
+            if (!string.IsNullOrWhiteSpace(bcSnap.Title))
+            {
+                resolved = SanitizeResolvedVarValue(bcSnap.Title);
+                return resolved != null;
+            }
+        }
+        else if (lower == "broadcaster" || lower == "broadcastuser" || lower == "broadcastusername")
+        {
+            EnsureBroadcasterSnapshot(bcSnap);
+            if (!string.IsNullOrWhiteSpace(bcSnap.BroadcasterName))
+            {
+                resolved = SanitizeResolvedVarValue(bcSnap.BroadcasterName);
+                return resolved != null;
+            }
+        }
+        else if (lower == "date")
+        {
+            resolved = GetUtcNow().ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return true;
+        }
+        else if (lower == "time")
+        {
+            resolved = GetUtcNow().ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        // Fallback to Global Variables (persisted, then temporary)
+        return TryResolveGlobalVarValue(varName, out resolved);
+    }
+
+    protected string ResolveSystemPromptVariables(string systemPrompt, string userName)
+    {
+        if (string.IsNullOrEmpty(systemPrompt)) return systemPrompt;
+
+        var bcSnap = new BroadcasterChannelSnapshot();
+
+        string result = PromptGlobalVarRegex.Replace(systemPrompt, match =>
+        {
+            string varName = match.Groups[1].Value;
+            if (TryResolveGlobalVarValue(varName, out string val))
+                return val;
+            return match.Value;
+        });
+
+        result = PromptArgVarRegex.Replace(result, match =>
+        {
+            string varName = match.Groups[1].Value;
+            if (TryResolveArgOrFallbackValue(varName, userName, bcSnap, out string val))
+                return val;
+            return match.Value;
+        });
+
+        return result;
+    }
+
+    protected List<PromptVarEntry> CollectAvailablePromptVariables()
+    {
+        var entries = new List<PromptVarEntry>();
+        var seenTokens = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        Action<string, string, string, string, string> addEntry = (name, token, source, desc, preview) =>
+        {
+            if (string.IsNullOrWhiteSpace(name) || IsSensitiveVariableName(name)) return;
+            if (seenTokens.ContainsKey(token)) return;
+            seenTokens[token] = true;
+            string shortPreview = "";
+            if (!string.IsNullOrWhiteSpace(preview))
+            {
+                string clean = StripControlChars(preview).Trim();
+                shortPreview = clean.Length > 40 ? clean.Substring(0, 40) + "..." : clean;
+            }
+            string detail = !string.IsNullOrWhiteSpace(shortPreview)
+                ? ("= " + shortPreview)
+                : (!string.IsNullOrWhiteSpace(desc) ? desc : "");
+            string display = "[" + source + "] " + token + (string.IsNullOrEmpty(detail) ? "" : ("  —  " + detail));
+            entries.Add(new PromptVarEntry
+            {
+                Name = name,
+                InsertToken = token,
+                Source = source,
+                Description = desc ?? "",
+                Preview = shortPreview,
+                DisplayText = display
+            });
+        };
+
+        // 1. Standard Streamer.bot Action Arguments
+        var builtInArgs = new[]
+        {
+            new[] { "user", "Anzeigename des Fragestellers" },
+            new[] { "userName", "Benutzername (Login) des Fragestellers" },
+            new[] { "userId", "Plattform-ID des Fragestellers" },
+            new[] { "broadcaster", "Name des Streamers / Kanals" },
+            new[] { "game", "Aktuelles Spiel / Kategorie" },
+            new[] { "title", "Aktueller Stream-Titel" },
+            new[] { "isSubscribed", "Ist der Nutzer Subscriber (True/False)" },
+            new[] { "isModerator", "Ist der Nutzer Moderator (True/False)" },
+            new[] { "isVip", "Ist der Nutzer VIP (True/False)" },
+            new[] { "command", "Ausgelöster Chat-Befehl (z. B. !ai)" },
+            new[] { "rawInput", "Nachricht / Frage des Nutzers" },
+            new[] { "date", "Aktuelles Datum (YYYY-MM-DD)" },
+            new[] { "time", "Aktuelle Uhrzeit (HH:mm)" }
+        };
+        for (int i = 0; i < builtInArgs.Length; i++)
+        {
+            string argName = builtInArgs[i][0];
+            addEntry(argName, "%" + argName + "%", "Arg", builtInArgs[i][1], "");
+        }
+
+        // 2. Live Streamer.bot Global Variables (persisted + temporary)
+        Action<bool, string> loadGlobals = (persisted, badge) =>
+        {
+            try
+            {
+                var method = CPH.GetType().GetMethod("GetGlobalVarValues", new[] { typeof(bool) });
+                if (method == null) return;
+                var rawList = method.Invoke(CPH, new object[] { persisted }) as System.Collections.IEnumerable;
+                if (rawList == null) return;
+
+                var names = new List<KeyValuePair<string, string>>();
+                foreach (object item in rawList)
+                {
+                    if (item == null) continue;
+                    var itemType = item.GetType();
+                    var nameProp = itemType.GetProperty("VariableName") ?? itemType.GetProperty("Name");
+                    if (nameProp == null) continue;
+                    string varName = nameProp.GetValue(item, null) as string;
+                    if (string.IsNullOrWhiteSpace(varName) || IsSensitiveVariableName(varName)) continue;
+
+                    string preview = "";
+                    var valProp = itemType.GetProperty("Value");
+                    object valObj = valProp != null ? valProp.GetValue(item, null) : null;
+                    if (valObj == null)
+                    {
+                        try { valObj = CPH.GetGlobalVar<object>(varName, persisted); } catch { }
+                    }
+                    if (valObj != null) preview = valObj.ToString();
+                    names.Add(new KeyValuePair<string, string>(varName, preview));
+                }
+
+                names.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+                for (int i = 0; i < names.Count; i++)
+                {
+                    addEntry(names[i].Key, "~" + names[i].Key + "~", badge, "", names[i].Value);
+                }
+            }
+            catch { }
+        };
+
+        loadGlobals(true, "Global");
+        loadGlobals(false, "Temp");
+
+        return entries;
     }
 
     private string NormalizeProvider(string raw)
@@ -4861,7 +5246,21 @@ public class CPHInline
             <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
 
             <TextBlock Text=""System-Prompt (Persönlichkeit &amp; Regeln für die KI)"" Style=""{StaticResource HintStyle}"" Margin=""0,0,0,4""/>
-            <TextBox x:Name=""TxtSystemPrompt"" Style=""{StaticResource DarkTextBox}"" AcceptsReturn=""True"" TextWrapping=""Wrap"" Height=""125"" VerticalContentAlignment=""Top"" Margin=""0,0,0,12""/>
+            <Grid Margin=""0,0,0,6"">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width=""*""/>
+                <ColumnDefinition Width=""6""/>
+                <ColumnDefinition Width=""Auto""/>
+                <ColumnDefinition Width=""6""/>
+                <ColumnDefinition Width=""Auto""/>
+              </Grid.ColumnDefinitions>
+              <TextBox x:Name=""TxtPromptVarSearch"" Grid.Column=""0"" Style=""{StaticResource DarkTextBox}"" ToolTip=""Streamer.bot-Variable suchen (z. B. user, game, counter)...""/>
+              <Button x:Name=""BtnTogglePromptVars"" Grid.Column=""2"" Content=""📌 Variablen"" Style=""{StaticResource DarkButton}"" Padding=""8,4""/>
+              <Button x:Name=""BtnInsertPromptVar"" Grid.Column=""4"" Content=""+ Einfügen"" Style=""{StaticResource PrimaryButton}"" Padding=""9,4""/>
+            </Grid>
+            <ListBox x:Name=""LstPromptVars"" Height=""108"" Visibility=""Collapsed"" Background=""#16161F"" BorderBrush=""#30303E"" Foreground=""#E2E2F0"" FontFamily=""Consolas"" FontSize=""11"" Margin=""0,0,0,8"" ToolTip=""Doppelklick oder '+ Einfügen' fügt die Variable an der Cursor-Position ein""/>
+            <TextBox x:Name=""TxtSystemPrompt"" Style=""{StaticResource DarkTextBox}"" AcceptsReturn=""True"" TextWrapping=""Wrap"" Height=""125"" VerticalContentAlignment=""Top"" Margin=""0,0,0,4""/>
+            <TextBlock Text=""Platzhalter: %arg% (Action-Argumente) · ~globalVar~ (Globale Variablen)"" Style=""{StaticResource HintStyle}"" FontSize=""10.5"" Margin=""0,0,0,10""/>
 
             <Grid Margin=""0,0,0,10""><Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""90""/><ColumnDefinition Width=""14""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""90""/></Grid.ColumnDefinitions>
               <TextBlock Text=""Temperatur (0.0–2.0)"" VerticalAlignment=""Center""/>
@@ -5276,11 +5675,77 @@ public class CPHInline
         var txtApiKey = (TextBox)win.FindName("TxtApiKey");
         var btnToggleKey = (Button)win.FindName("BtnToggleKey");
         var btnSaveKey = (Button)win.FindName("BtnSaveKey");
+        var txtPromptVarSearch = (TextBox)win.FindName("TxtPromptVarSearch");
+        var btnTogglePromptVars = (Button)win.FindName("BtnTogglePromptVars");
+        var btnInsertPromptVar = (Button)win.FindName("BtnInsertPromptVar");
+        var lstPromptVars = (ListBox)win.FindName("LstPromptVars");
         var txtSystemPrompt = (TextBox)win.FindName("TxtSystemPrompt");
         var txtTemp = (TextBox)win.FindName("TxtTemp");
         var txtMaxTokens = (TextBox)win.FindName("TxtMaxTokens");
         var txtThinking = (TextBox)win.FindName("TxtThinking");
         var txtTimeout = (TextBox)win.FindName("TxtTimeout");
+
+        List<PromptVarEntry> allPromptVars = CollectAvailablePromptVariables();
+        List<PromptVarEntry> filteredPromptVars = new List<PromptVarEntry>();
+        Action refreshPromptVarList = delegate
+        {
+            string query = (txtPromptVarSearch.Text ?? "").Trim();
+            lstPromptVars.Items.Clear();
+            filteredPromptVars.Clear();
+            for (int i = 0; i < allPromptVars.Count; i++)
+            {
+                PromptVarEntry entry = allPromptVars[i];
+                if (string.IsNullOrEmpty(query) ||
+                    entry.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.InsertToken.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.Description.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.Preview.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    filteredPromptVars.Add(entry);
+                    lstPromptVars.Items.Add(entry.DisplayText);
+                }
+            }
+            if (lstPromptVars.Items.Count > 0 && lstPromptVars.SelectedIndex < 0)
+                lstPromptVars.SelectedIndex = 0;
+        };
+        Action insertSelectedPromptVar = delegate
+        {
+            int idx = lstPromptVars.SelectedIndex;
+            if (idx < 0 || idx >= filteredPromptVars.Count)
+            {
+                if (filteredPromptVars.Count > 0) idx = 0;
+                else return;
+            }
+            string token = filteredPromptVars[idx].InsertToken;
+            string current = txtSystemPrompt.Text ?? "";
+            int pos = txtSystemPrompt.CaretIndex;
+            if (pos < 0 || pos > current.Length) pos = current.Length;
+            txtSystemPrompt.Text = current.Insert(pos, token);
+            txtSystemPrompt.CaretIndex = pos + token.Length;
+        };
+        refreshPromptVarList();
+        txtPromptVarSearch.TextChanged += delegate
+        {
+            if (!string.IsNullOrWhiteSpace(txtPromptVarSearch.Text) && lstPromptVars.Visibility != Visibility.Visible)
+                lstPromptVars.Visibility = Visibility.Visible;
+            refreshPromptVarList();
+        };
+        btnTogglePromptVars.Click += delegate
+        {
+            if (lstPromptVars.Visibility == Visibility.Visible)
+            {
+                lstPromptVars.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                allPromptVars = CollectAvailablePromptVariables();
+                refreshPromptVarList();
+                lstPromptVars.Visibility = Visibility.Visible;
+            }
+        };
+        btnInsertPromptVar.Click += delegate { insertSelectedPromptVar(); };
+        lstPromptVars.MouseDoubleClick += delegate { insertSelectedPromptVar(); };
 
         string[] providers = new string[] { "gemini", "openai", "anthropic", "openrouter", "groq", "ollama", "custom" };
         for (int i = 0; i < providers.Length; i++) cmbProvider.Items.Add(providers[i]);
@@ -5340,6 +5805,7 @@ public class CPHInline
         var txtLiveBadge = (TextBlock)win.FindName("TxtLiveBadge");
         var txtLiveBox = (TextBlock)win.FindName("TxtLiveBox");
         var btnClearMemory = (Button)win.FindName("BtnClearMemory");
+        var chkDebug = (CheckBox)win.FindName("ChkDebug");
         var btnResetDaily = (Button)win.FindName("BtnResetDaily");
         var btnOpenPluginDir = (Button)win.FindName("BtnOpenPluginDir");
         var btnOpenDataDir = (Button)win.FindName("BtnOpenDataDir");
@@ -6071,6 +6537,7 @@ public class CPHInline
             suppressChanCheck = false;
             chkAutoUpd.IsChecked = s.CheckForUpdates;
             chkNotifyChat.IsChecked = s.UpdateNotifyChat;
+            chkDebug.IsChecked = s.DebugMode;
             txtUpdBannerVer.Text = $"v{ScriptVersion} ({s.UpdateChannel.ToUpperInvariant()})";
             refreshLive();
         };
@@ -6124,6 +6591,7 @@ public class CPHInline
             working.UpdateChannel = rbChanDev.IsChecked == true ? "dev" : "stable";
             working.CheckForUpdates = chkAutoUpd.IsChecked == true;
             working.UpdateNotifyChat = chkNotifyChat.IsChecked == true;
+            working.DebugMode = chkDebug.IsChecked == true;
             working.Normalize();
 
             if (SaveSettingsWithBackup(working, true))

@@ -14,17 +14,41 @@ public class MockTwitchUser
     public string UserName;
 }
 
+public class MockTwitchUserEx
+{
+    public string UserId { get; set; }
+    public string UserLogin { get; set; }
+    public string UserName { get; set; }
+    public string Game { get; set; }
+    public string ChannelTitle { get; set; }
+}
+
+public class MockGlobalVariableValue
+{
+    public string VariableName { get; set; }
+    public object Value { get; set; }
+    public DateTime LastWrite { get; set; }
+}
+
 public class MockCPH
 {
     public Dictionary<string, object> Args = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, object> Globals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, object> TempGlobals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     public List<string> SentMessages = new List<string>();
     public List<string> Logs = new List<string>();
     public MockTwitchUser ConnectedBroadcaster = null;
+    public Dictionary<string, MockTwitchUserEx> ExtendedUsers = new Dictionary<string, MockTwitchUserEx>(StringComparer.OrdinalIgnoreCase);
 
     public MockTwitchUser TwitchGetBroadcaster()
     {
         return ConnectedBroadcaster;
+    }
+
+    public MockTwitchUserEx TwitchGetExtendedUserInfoById(string userId)
+    {
+        if (string.IsNullOrEmpty(userId)) return null;
+        return ExtendedUsers.TryGetValue(userId, out var info) ? info : null;
     }
 
     public bool TryGetArg<T>(string argName, out T value)
@@ -54,7 +78,13 @@ public class MockCPH
 
     public T GetGlobalVar<T>(string varName, bool persisted = true)
     {
-        if (Globals.TryGetValue(varName, out object raw) && raw != null)
+        object raw = null;
+        if (!persisted && TempGlobals.TryGetValue(varName, out raw) && raw != null)
+        {
+            if (raw is T typed) return typed;
+            try { return (T)Convert.ChangeType(raw, typeof(T)); } catch { }
+        }
+        if (Globals.TryGetValue(varName, out raw) && raw != null)
         {
             if (raw is T typed) return typed;
             try { return (T)Convert.ChangeType(raw, typeof(T)); } catch { }
@@ -62,12 +92,28 @@ public class MockCPH
         return default(T);
     }
 
-    public void UnsetGlobalVar(string varName, bool persisted = true) { if (varName != null) Args.Remove(varName); }
+    public List<MockGlobalVariableValue> GetGlobalVarValues(bool persisted = true)
+    {
+        var dict = persisted ? Globals : TempGlobals;
+        var list = new List<MockGlobalVariableValue>();
+        foreach (var kv in dict)
+        {
+            list.Add(new MockGlobalVariableValue
+            {
+                VariableName = kv.Key,
+                Value = kv.Value,
+                LastWrite = DateTime.UtcNow
+            });
+        }
+        return list;
+    }
+
+    public void UnsetGlobalVar(string varName, bool persisted = true) { if (varName != null) (persisted ? Globals : TempGlobals).Remove(varName); }
 
 
     public void SetGlobalVar(string varName, object value, bool persisted = true)
     {
-        Globals[varName] = value;
+        (persisted ? Globals : TempGlobals)[varName] = value;
     }
 
     public void SendMessage(string message, bool bot = true)
@@ -117,6 +163,19 @@ public class TestableAIChat : CPHInline
     protected override string GetPluginRootDirectory()
     {
         return string.IsNullOrEmpty(FakePluginRootDir) ? base.GetPluginRootDirectory() : FakePluginRootDir;
+    }
+
+    public string TestResolveSystemPromptVariables(string template, string userName)
+    {
+        return ResolveSystemPromptVariables(template, userName);
+    }
+
+    public List<string> TestCollectPromptVarTokens()
+    {
+        var entries = CollectAvailablePromptVariables();
+        var tokens = new List<string>();
+        for (int i = 0; i < entries.Count; i++) tokens.Add(entries[i].InsertToken);
+        return tokens;
     }
 
     protected override bool TryCreatePluginReadmeShortcut(string pluginRoot, string repoUrl)
@@ -1071,6 +1130,92 @@ public class Program
                     Assert(!mainSrc.Contains("using System.Windows.Shapes;"), "main.cs must NOT contain 'using System.Windows.Shapes;'");
                     foreach (Match fm in Regex.Matches(mainSrc, "FindName\\(\"([^\"]+)\"\\)"))
                         Assert(xNames.Contains(fm.Groups[1].Value), "FindName target missing from XAML x:Name: " + fm.Groups[1].Value);
+                });
+
+                RunTest("18. System-Prompt variable resolution (%arg%, ~globalVar~, secrets, cap) & variable catalog", () =>
+                {
+                    string dir = Path.Combine(tempRoot, "t18");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+
+                    bot.CPH.Args["game"] = "Zelda: Tears of the Kingdom";
+                    bot.CPH.Args["broadcaster"] = "NEoShadow02";
+                    bot.CPH.Globals["deathCounter"] = 42;
+                    bot.CPH.TempGlobals["sessionMood"] = "Hype";
+                    bot.CPH.Globals["mySecretApiKey"] = "SUPER_SECRET_123";
+                    bot.CPH.Globals["twitchAccessToken"] = "TOKEN_XYZ";
+                    bot.CPH.Globals["hugeBlob"] = new string('A', 700);
+
+                    // Direct resolution test
+                    string template = "Streamer: %broadcaster%, Spiel: %game%, User: %user%, Tode: ~deathCounter~, Mood: ~sessionMood~, Rabatt: 50%, Unbekannt: %notSet% ~missingGlobal~, Secret: ~mySecretApiKey~ %twitchAccessToken%, Cap: ~hugeBlob~";
+                    string resolved = bot.TestResolveSystemPromptVariables(template, "TestViewer");
+
+                    Assert(resolved.Contains("Streamer: NEoShadow02"), "Expected %broadcaster% resolved: " + resolved);
+                    Assert(resolved.Contains("Spiel: Zelda: Tears of the Kingdom"), "Expected %game% resolved: " + resolved);
+                    Assert(resolved.Contains("User: TestViewer"), "Expected %user% fallback resolved: " + resolved);
+                    Assert(resolved.Contains("Tode: 42"), "Expected ~deathCounter~ resolved: " + resolved);
+                    Assert(resolved.Contains("Mood: Hype"), "Expected ~sessionMood~ resolved: " + resolved);
+                    Assert(resolved.Contains("Rabatt: 50%"), "Expected literal 50% preserved: " + resolved);
+                    Assert(resolved.Contains("Unbekannt: %notSet% ~missingGlobal~"), "Expected unknown vars preserved: " + resolved);
+                    Assert(!resolved.Contains("SUPER_SECRET_123") && resolved.Contains("~mySecretApiKey~"), "Secret global must NOT be resolved");
+                    Assert(!resolved.Contains("TOKEN_XYZ") && resolved.Contains("%twitchAccessToken%"), "Token global must NOT be resolved");
+                    Assert(resolved.Contains(new string('A', 500) + "..."), "Long variable value must be capped at 500 chars");
+
+                    // Catalog test (GUI searchable list)
+                    var tokens = bot.TestCollectPromptVarTokens();
+                    Assert(tokens.Contains("%user%"), "Catalog must include built-in %user%");
+                    Assert(tokens.Contains("%game%"), "Catalog must include built-in %game%");
+                    Assert(tokens.Contains("~deathCounter~"), "Catalog must include persisted global ~deathCounter~");
+                    Assert(tokens.Contains("~sessionMood~"), "Catalog must include temp global ~sessionMood~");
+                    Assert(!tokens.Contains("~mySecretApiKey~"), "Catalog must exclude sensitive apiKey variable");
+                    Assert(!tokens.Contains("~twitchAccessToken~"), "Catalog must exclude sensitive token variable");
+
+                    // End-to-end Execute() test verifying resolved SystemPrompt is sent in AI HTTP payload
+                    server.Requests.Clear();
+                    server.Handler = req => Tuple.Create(200,
+                        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"42 Mal!\"}]}}]}");
+                    bot.FakeEnvVars["SBOT_AI_CHAT_API_KEY"] = "test-key-12345";
+                    bot.CPH.Args["aiChatProvider"] = "gemini";
+                    bot.CPH.Args["aiChatModel"] = "gemini-3.5-flash-lite";
+                    bot.CPH.Args["aiChatApiUrl"] = server.BaseUrl + "v1beta/models/{model}:generateContent";
+                    bot.CPH.Args["user"] = "Link";
+                    bot.CPH.Args["userId"] = "u-link";
+                    bot.CPH.Args["rawInput"] = "Wie oft bin ich gestorben?";
+                    bot.CPH.Args["aiChatSystemPrompt"] = "Spiel: %game% | Tode: ~deathCounter~";
+                    Assert(bot.Execute(), "Execute returned false");
+                    Assert(server.Requests.Count == 1, "Expected 1 AI HTTP request");
+                    string capturedBody = server.Requests[0].Body;
+                    Assert(capturedBody != null && capturedBody.Contains("Spiel: Zelda: Tears of the Kingdom | Tode: 42"), "AI payload must contain resolved SystemPrompt: " + capturedBody);
+
+                    // Broadcaster Twitch API fallback when %game% / %title% / %broadcaster% are NOT in args (normal chat trigger) + DebugMode logging
+                    bot.CPH.Args.Remove("game");
+                    bot.CPH.Args.Remove("broadcaster");
+                    bot.CPH.Args.Remove("title");
+                    bot.CPH.ConnectedBroadcaster = new MockTwitchUser { UserId = "bc-1", UserLogin = "neoshadow02", UserName = "NEoShadow02" };
+                    bot.CPH.ExtendedUsers["bc-1"] = new MockTwitchUserEx
+                    {
+                        UserId = "bc-1",
+                        UserLogin = "neoshadow02",
+                        UserName = "NEoShadow02",
+                        Game = "Hollow Knight: Silksong",
+                        ChannelTitle = "Boss-Rush Abend!"
+                    };
+                    string fallbackResolved = bot.TestResolveSystemPromptVariables("Kanal: %broadcaster% | Game: %game% | Titel: %title%", "Link");
+                    Assert(fallbackResolved == "Kanal: NEoShadow02 | Game: Hollow Knight: Silksong | Titel: Boss-Rush Abend!", "Twitch fallback resolution failed: " + fallbackResolved);
+
+                    // DebugMode logs sent SystemPrompt & UserPrompt
+                    string settingsDir = Path.Combine(Path.Combine(Path.Combine(dir, "plugins"), "sbot_ai_chat"), "data");
+                    Directory.CreateDirectory(settingsDir);
+                    File.WriteAllText(Path.Combine(settingsDir, "settings.json"), "{\"DebugMode\":true}");
+                    bot.FakeUtcNow = bot.FakeUtcNow.AddSeconds(60);
+                    bot.CPH.Logs.Clear();
+                    server.Requests.Clear();
+                    bot.CPH.Args["userId"] = "u-link-2";
+                    bot.CPH.Args["rawInput"] = "Welches Spiel läuft?";
+                    bot.CPH.Args["aiChatSystemPrompt"] = "Aktuelles Spiel: %game%";
+                    Assert(bot.Execute(), "Execute with DebugMode returned false");
+                    Assert(bot.CPH.Logs.Exists(l => l.Contains("[DEBUG] Sent SystemPrompt: Aktuelles Spiel: Hollow Knight: Silksong")), "DebugMode must log resolved SystemPrompt");
+                    Assert(bot.CPH.Logs.Exists(l => l.Contains("[DEBUG] Sent UserPrompt: Welches Spiel läuft?")), "DebugMode must log sent UserPrompt");
                 });
             }
         }
