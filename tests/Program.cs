@@ -1120,6 +1120,7 @@ public class Program
                     Directory.CreateDirectory(dir);
                     var bot = CreateBot(dir);
                     bot.CPH.Args["aiChatCheckForUpdates"] = "true";
+                    bot.CPH.Args["aiChatUpdateChannel"] = "dev";
                     bot.CPH.Args["aiChatLanguage"] = "de";
                     bot.OnFetchReleaseJson = (url, timeout) =>
                     {
