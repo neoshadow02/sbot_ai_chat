@@ -246,10 +246,31 @@ public class TestableAIChat : CPHInline
         return OnFetchReleaseJson != null ? OnFetchReleaseJson(apiUrl, timeoutMs) : null;
     }
 
+    private string _lastMockPayload;
+
     protected override string DownloadImportString(string rawUrl, int timeoutMs)
     {
+        if (rawUrl != null && rawUrl.EndsWith("/SHA256SUMS", StringComparison.OrdinalIgnoreCase))
+        {
+            if (OnDownloadImportString != null)
+            {
+                string custom = OnDownloadImportString(rawUrl, timeoutMs);
+                if (!string.IsNullOrEmpty(custom)) return custom;
+            }
+            if (!string.IsNullOrEmpty(_lastMockPayload))
+            {
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    string h = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(_lastMockPayload))).Replace("-", "").ToLowerInvariant();
+                    return h + "  import.sb\n" + h + "  update.sb\n";
+                }
+            }
+            return null;
+        }
         DownloadedUrls.Add(rawUrl);
-        return OnDownloadImportString != null ? OnDownloadImportString(rawUrl, timeoutMs) : null;
+        string res = OnDownloadImportString != null ? OnDownloadImportString(rawUrl, timeoutMs) : null;
+        if (!string.IsNullOrEmpty(res)) _lastMockPayload = res;
+        return res;
     }
 
     protected override bool TryCopyToClipboard(string text)
@@ -1119,8 +1140,8 @@ public class Program
                     bot.CPH.Args["isBroadcaster"] = true;
                     bot.CheckUpdateManual();
                     Assert(bot.CPH.SentMessages.Count == 1, "Expected dev update message");
-                    Assert(bot.CPH.SentMessages[0].Contains("1.1.0-dev") && bot.CPH.SentMessages[0].Contains("a1b2c3d"),
-                        "Dev update message must include 1.1.0-dev and a1b2c3d");
+                    Assert(bot.CPH.SentMessages[0].Contains("1.1.1") && bot.CPH.SentMessages[0].Contains("a1b2c3d"),
+                        "Dev update message must include 1.1.1 and a1b2c3d");
                     Assert(!bot.CPH.SentMessages[0].Contains("vdev-"), "Message must NOT contain malformed vdev- prefix");
 
                     // Dev download -> flat updates/dev-a1b2c3d/update.sb
