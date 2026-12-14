@@ -3010,7 +3010,11 @@ public class CPHInline
 
             bool ok = SaveValidatedUpdatePackage(importContent, "dev", folderName, targetFileKind, displayVer, commitUrl, lang, sendChat, out statusSummary);
             if (ok)
+            {
+                SetVar(GlobalPrefix + "installed_dev_sha", shortSha);
                 SetVar(VarLastDevCommitSha, shortSha);
+                SetVar(VarUpdateAvailable, "false");
+            }
             return ok;
         }
         catch (Exception ex)
@@ -3183,7 +3187,10 @@ public class CPHInline
 
                 string shortSha = fullSha.Substring(0, 7).ToLowerInvariant();
                 string commitUrl = ValidateReleaseUrl(obj["html_url"] != null ? obj["html_url"].ToString().Trim() : GitHubDevBranchUrl);
-                string lastKnownSha = GetGlobalStringRaw(VarLastDevCommitSha);
+                string lastKnownSha = GetGlobalStringRaw(GlobalPrefix + "installed_dev_sha").Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(lastKnownSha))
+                    lastKnownSha = GetGlobalStringRaw(VarLastDevCommitSha).Trim().ToLowerInvariant();
+                if (lastKnownSha.Length > 7) lastKnownSha = lastKnownSha.Substring(0, 7);
                 updateAvailable = string.IsNullOrEmpty(lastKnownSha) || !string.Equals(lastKnownSha, shortSha, StringComparison.OrdinalIgnoreCase);
                 latestLabel = ScriptVersion + " (" + shortSha + ")";
 
