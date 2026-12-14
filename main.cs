@@ -49,7 +49,7 @@ public class CPHInline
     // -------------------------------------------------------------------------
     // PROJECT & UPDATE CONSTANTS
     // -------------------------------------------------------------------------
-    private const string ScriptVersion = "1.1.0";
+    private const string ScriptVersion = "1.1.1";
     private const string GitHubRepoOwner = "neoshadow02";
     private const string GitHubRepoName = "sbot_ai_chat";
     private const string GitHubRepoUrl = "https://github.com/" + GitHubRepoOwner + "/" + GitHubRepoName;
