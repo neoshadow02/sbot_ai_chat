@@ -24,3 +24,7 @@ __pycache__/
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Standard sbot_* ignores
+*_auth.txt
+*_api_key.txt

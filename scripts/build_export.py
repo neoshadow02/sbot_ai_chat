@@ -19,7 +19,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 MAIN_CS_PATH = ROOT / "main.cs"
 IMPORT_SB_PATH = ROOT / "import.sb"
 UPDATE_SB_PATH = ROOT / "update.sb"

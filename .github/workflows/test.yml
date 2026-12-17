@@ -30,7 +30,7 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Compile C# & Run Unit Tests
-        run: dotnet run --project tests/AIChatTests.csproj -c Release
+        run: dotnet run --project tests/sbot_ai_chat.Tests.csproj -c Release
       - name: Setup Python 3
         uses: actions/setup-python@v6
         with:
