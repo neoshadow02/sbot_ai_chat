@@ -5329,8 +5329,8 @@ public class CPHInline
         </StackPanel>
         <StackPanel Grid.Column=""1"" Orientation=""Horizontal"">
           <Button x:Name=""BtnDefaults"" Content=""Standardwerte"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
-          <Button x:Name=""BtnCancel"" Content=""Abbrechen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
           <Button x:Name=""BtnSave"" Content=""💾 Speichern"" Style=""{StaticResource PrimaryButton}""/>
+          <Button x:Name=""BtnCancel"" Content=""Schließen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
         </StackPanel>
       </Grid>
     </Border>
@@ -5777,7 +5777,7 @@ public class CPHInline
             catch { }
         };
 
-        Func<byte, byte, byte, SolidColorBrush> brush = delegate(byte r, byte g, byte b)
+        Func<byte, byte, byte, SolidColorBrush> brush = delegate (byte r, byte g, byte b)
         {
             var br = new SolidColorBrush(Color.FromRgb(r, g, b));
             br.Freeze();
@@ -5797,7 +5797,7 @@ public class CPHInline
         var btnCancel = (Button)win.FindName("BtnCancel");
         var btnSave = (Button)win.FindName("BtnSave");
 
-        Action<string, SolidColorBrush> setStatus = delegate(string text, SolidColorBrush dotColor)
+        Action<string, SolidColorBrush> setStatus = delegate (string text, SolidColorBrush dotColor)
         {
             if (txtStatus != null) txtStatus.Text = text ?? "";
             if (ellStatusDot != null && dotColor != null) ellStatusDot.Fill = dotColor;
@@ -6138,7 +6138,7 @@ public class CPHInline
         btnResetTexts.Click += delegate { working.CustomMessages.Clear(); loadSelectedMsg(); setStatus("↺ Eigene Texte zurückgesetzt.", brush(245, 158, 11)); };
 
         // Tab 4 Update Banner Glow & Channel
-        Action<string> styleUpdateBanner = delegate(string state)
+        Action<string> styleUpdateBanner = delegate (string state)
         {
             if (state == "ok")
             {
@@ -6167,7 +6167,7 @@ public class CPHInline
         };
         int updateCheckSeq = 0;
         bool suppressChanCheck = false;
-        Action<string, bool> runAsyncUpdateCheck = delegate(string selChan, bool showFooterStatus)
+        Action<string, bool> runAsyncUpdateCheck = delegate (string selChan, bool showFooterStatus)
         {
             string ch = string.Equals(selChan, "dev", StringComparison.OrdinalIgnoreCase) ? "dev" : "stable";
             int mySeq = ++updateCheckSeq;
@@ -6371,7 +6371,7 @@ public class CPHInline
         // Tab 6 Changelog
         string curLogMode = string.Equals(working.UpdateChannel, "stable", StringComparison.OrdinalIgnoreCase) ? "stable" : "dev";
         bool changelogLoaded = false;
-        Action<string> loadChangelog = delegate(string mode)
+        Action<string> loadChangelog = delegate (string mode)
         {
             curLogMode = mode;
             changelogLoaded = true;
@@ -6419,7 +6419,7 @@ public class CPHInline
         btnLogOpenGitHub.Click += delegate { try { Process.Start(new ProcessStartInfo(GitHubRepoUrl) { UseShellExecute = true }); } catch { } };
 
         // Tab Navigation
-        Action<int> selectTab = delegate(int idx)
+        Action<int> selectTab = delegate (int idx)
         {
             for (int i = 0; i < tabPanels.Length; i++)
             {
@@ -6482,7 +6482,7 @@ public class CPHInline
         bool pluginVarBoolDraft = false;
         bool suppressPluginVarCatChange = false;
 
-        Func<byte, byte, byte, SolidColorBrush> tab1Brush = delegate(byte r, byte g, byte b)
+        Func<byte, byte, byte, SolidColorBrush> tab1Brush = delegate (byte r, byte g, byte b)
         {
             return new SolidColorBrush(Color.FromRgb(r, g, b));
         };
@@ -6513,7 +6513,7 @@ public class CPHInline
         };
         rebuildPluginVarCategories();
 
-        Action<bool> updatePluginVarBoolDraftUi = delegate(bool val)
+        Action<bool> updatePluginVarBoolDraftUi = delegate (bool val)
         {
             pluginVarBoolDraft = val;
             btnVarBoolTrue.Opacity = val ? 1.0 : 0.45;
@@ -6538,7 +6538,7 @@ public class CPHInline
             else txtVarStrVal.Text = curVal;
         };
 
-        Action<bool> refreshPluginVarsList = delegate(bool reloadDescriptors)
+        Action<bool> refreshPluginVarsList = delegate (bool reloadDescriptors)
         {
             if (reloadDescriptors)
             {
@@ -6573,7 +6573,7 @@ public class CPHInline
             loadSelectedPluginVarIntoEditor();
         };
 
-        Action<int> selectTab1Sub = delegate(int idx)
+        Action<int> selectTab1Sub = delegate (int idx)
         {
             for (int i = 0; i < tab1SubPanels.Length; i++)
             {
@@ -6594,7 +6594,7 @@ public class CPHInline
         btnVarReload.Click += delegate { refreshPluginVarsList(true); setStatus("🔄 Alle Live-Variablen frisch aus Streamer.bot geladen.", brush(34, 197, 94)); };
         listPluginVars.SelectionChanged += delegate { loadSelectedPluginVarIntoEditor(); };
 
-        Action<long> stepPluginVarNum = delegate(long delta)
+        Action<long> stepPluginVarNum = delegate (long delta)
         {
             long cur;
             long.TryParse((txtVarIntVal.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out cur);
@@ -6668,7 +6668,7 @@ public class CPHInline
             }
         };
 
-        Action<AiPluginSettings> bindToUi = delegate(AiPluginSettings s)
+        Action<AiPluginSettings> bindToUi = delegate (AiPluginSettings s)
         {
             txtVerBadge.Text = "v" + ScriptVersion;
             bool isDev = string.Equals(s.UpdateChannel, "dev", StringComparison.OrdinalIgnoreCase);
