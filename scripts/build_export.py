@@ -12,6 +12,7 @@ and optionally synchronizes the <details> import block in README.md.
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 import re
 import sys
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MAIN_CS_PATH = ROOT / "main.cs"
 IMPORT_SB_PATH = ROOT / "import.sb"
 UPDATE_SB_PATH = ROOT / "update.sb"
+SHA256SUMS_PATH = ROOT / "SHA256SUMS"
 README_PATH = ROOT / "README.md"
 
 # Deterministic UUIDv5 namespace for neoshadow02/sbot_ai_chat
@@ -545,9 +547,13 @@ def main():
 
     verify_packages(import_sb, update_sb, cs_bytes, version)
 
-    IMPORT_SB_PATH.write_text(import_sb + "\n", encoding="ascii")
-    UPDATE_SB_PATH.write_text(update_sb + "\n", encoding="ascii")
+    IMPORT_SB_PATH.write_text(import_sb + "\n", encoding="ascii", newline="\n")
+    UPDATE_SB_PATH.write_text(update_sb + "\n", encoding="ascii", newline="\n")
+    import_sha = hashlib.sha256(IMPORT_SB_PATH.read_bytes()).hexdigest()
+    update_sha = hashlib.sha256(UPDATE_SB_PATH.read_bytes()).hexdigest()
+    SHA256SUMS_PATH.write_text(f"{import_sha}  import.sb\n{update_sha}  update.sb\n", encoding="ascii", newline="\n")
     print(f"[OK] Built & verified import.sb ({len(import_sb)} bytes) and update.sb ({len(update_sb)} bytes) for v{version}")
+    print(f"[OK] Updated SHA256SUMS (import.sb={import_sha[:12]}..., update.sb={update_sha[:12]}...)")
 
     if args.sync_readme:
         sync_readme_import_block(import_sb)
