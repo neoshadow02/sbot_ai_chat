@@ -184,6 +184,7 @@ public class TestableAIChat : CPHInline
     public DateTime FakeUtcNow = new DateTime(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc);
     public string FakeBaseDir = "";
     public string FakePluginRootDir = "";
+    public string MockOsCulture = "de-DE";
     public Dictionary<string, string> FakeEnvVars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public Func<string, int, string> OnFetchReleaseJson;
@@ -195,6 +196,7 @@ public class TestableAIChat : CPHInline
     public List<string> DownloadedUrls = new List<string>();
 
     protected override DateTime GetUtcNow() { return FakeUtcNow; }
+    protected override string GetOsCultureName() { return MockOsCulture; }
 
     protected override string GetEnvironmentVariableValue(string name)
     {
@@ -1298,6 +1300,38 @@ public class Program
                     Assert(tokensWithUser.Contains("%user:rupees%"), "Catalog must include %user:rupees%");
                     Assert(tokensWithUser.Contains("%user:customTitle%"), "Catalog must discover live user var %user:customTitle%");
                     Assert(!tokensWithUser.Contains("%user:userSecretToken%"), "Catalog must exclude sensitive user var");
+                });
+
+                RunTest("19. OS Language Auto-Detection & Custom Mode English GUI Fallback", () =>
+                {
+                    string dir = Path.Combine(tempRoot, "t19");
+                    Directory.CreateDirectory(dir);
+                    var bot = CreateBot(dir);
+                    MethodInfo detectMethod = typeof(CPHInline).GetMethod("DetectSystemLanguage", BindingFlags.Instance | BindingFlags.NonPublic);
+                    MethodInfo resolveMethod = typeof(CPHInline).GetMethod("ResolveGuiLanguage", BindingFlags.Instance | BindingFlags.NonPublic);
+                    MethodInfo uiTextMethod = typeof(CPHInline).GetMethod("UiText", BindingFlags.Instance | BindingFlags.NonPublic);
+                    Assert(detectMethod != null && resolveMethod != null && uiTextMethod != null, "GUI i18n methods must exist");
+
+                    bot.MockOsCulture = "de-DE";
+                    Assert((string)detectMethod.Invoke(bot, null) == "de", "de-DE -> de");
+                    bot.MockOsCulture = "fr-FR";
+                    Assert((string)detectMethod.Invoke(bot, null) == "fr", "fr-FR -> fr");
+                    bot.MockOsCulture = "pt-PT";
+                    Assert((string)detectMethod.Invoke(bot, null) == "pt-br", "pt-PT -> pt-br");
+                    bot.MockOsCulture = "ja-JP";
+                    Assert((string)detectMethod.Invoke(bot, null) == "en", "ja-JP -> en fallback");
+
+                    Assert((string)resolveMethod.Invoke(bot, new object[] { "custom" }) == "en", "custom mode must resolve GUI to en");
+                    Assert((string)uiTextMethod.Invoke(bot, new object[] { "footer.save", "en" }) == "💾 Save", "en save label");
+                    Assert((string)uiTextMethod.Invoke(bot, new object[] { "footer.save", "de" }) == "💾 Speichern", "de save label");
+
+                    // Custom chat message fallback to English when key is unset
+                    bot.CPH.Args["aiChatLanguage"] = "custom";
+                    bot.CPH.Args["user"] = "Tester";
+                    bot.CPH.Args["userId"] = "u13";
+                    bot.CPH.Args["rawInput"] = "";
+                    bot.Execute();
+                    Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0].Contains("Usage:"), "Unset custom chat key must fall back to English: " + (bot.CPH.SentMessages.Count > 0 ? bot.CPH.SentMessages[0] : ""));
                 });
             }
         }
