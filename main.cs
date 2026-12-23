@@ -5979,28 +5979,24 @@ public class CPHInline
         </Border>
       </Grid>
 
-      <!-- TAB 6: CHANGELOG -->
-      <Grid x:Name=""TabPanel5"" Visibility=""Collapsed"">
-        <Grid.RowDefinitions><RowDefinition Height=""Auto""/><RowDefinition Height=""12""/><RowDefinition Height=""*""/></Grid.RowDefinitions>
-        <Border Grid.Row=""0"" Style=""{StaticResource CardStyle}"" Padding=""12,8"">
-          <DockPanel>
-            <StackPanel Orientation=""Horizontal"">
-              <Button x:Name=""BtnLogDev"" Tag=""i18n:t6.devCommits"" Content=""🧪 Dev-Commits"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
-              <Button x:Name=""BtnLogStable"" Tag=""i18n:t6.releases"" Content=""📦 Releases"" Style=""{StaticResource DarkButton}"" Margin=""0,0,12,0""/>
-              <TextBlock x:Name=""TxtChangelogMeta"" Tag=""i18n:t6.clickRefresh"" Text=""Klicke auf Aktualisieren..."" Style=""{StaticResource HintStyle}"" VerticalAlignment=""Center""/>
-            </StackPanel>
-            <StackPanel DockPanel.Dock=""Right"" Orientation=""Horizontal"" HorizontalAlignment=""Right"">
-              <Button x:Name=""BtnLogRefresh"" Tag=""i18n:t6.refresh"" Content=""🔄 Aktualisieren"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
-              <Button x:Name=""BtnLogOpenGitHub"" Content=""↗ GitHub"" Style=""{StaticResource PrimaryButton}""/>
+      <!-- TAB 6: CHANGELOG (Standard-Layout nach sbot_overlay) -->
+      <Border x:Name=""TabPanel5"" Visibility=""Collapsed"" Style=""{StaticResource CardStyle}"">
+        <DockPanel>
+          <DockPanel DockPanel.Dock=""Top"" Margin=""0,0,0,8"">
+            <TextBlock Text=""📜 LETZTE FIXES &amp; ÄNDERUNGEN (GITHUB)"" Style=""{StaticResource CardTitleStyle}"" VerticalAlignment=""Center"" Margin=""0""/>
+            <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"">
+              <Button x:Name=""BtnLogDev"" Tag=""i18n:t6.devCommits"" Content=""🏷️ Dev-Commits"" Style=""{StaticResource DarkButton}"" Margin=""0,0,6,0""/>
+              <Button x:Name=""BtnLogStable"" Tag=""i18n:t6.releases"" Content=""📦 Releases"" Style=""{StaticResource DarkButton}"" Margin=""0,0,6,0""/>
+              <Button x:Name=""BtnLogRefresh"" Tag=""i18n:t6.refresh"" Content=""🔄 Aktualisieren"" Style=""{StaticResource DarkButton}"" Margin=""0,0,6,0""/>
+              <Button x:Name=""BtnLogOpenGitHub"" Content=""🌐 Auf GitHub öffnen"" Style=""{StaticResource DarkButton}""/>
             </StackPanel>
           </DockPanel>
-        </Border>
-        <Border Grid.Row=""2"" Style=""{StaticResource CardStyle}"" Padding=""12"">
-          <ScrollViewer VerticalScrollBarVisibility=""Auto"">
-            <StackPanel x:Name=""PnlChangelogList""/>
+          <TextBlock x:Name=""TxtChangelogMeta"" DockPanel.Dock=""Top"" Tag=""i18n:t6.clickRefresh"" Text=""Klicke auf Aktualisieren..."" Style=""{StaticResource HintStyle}"" Margin=""0,0,0,10""/>
+          <ScrollViewer VerticalScrollBarVisibility=""Auto"" HorizontalScrollBarVisibility=""Disabled"">
+            <StackPanel x:Name=""PnlChangelogList"" Margin=""0,0,4,0""/>
           </ScrollViewer>
-        </Border>
-      </Grid>
+        </DockPanel>
+      </Border>
     </Grid>
   </DockPanel>
 </Window>";
@@ -6668,9 +6664,9 @@ public class CPHInline
                                     ? (item.SelectToken("commit.author.date")?.ToString() ?? item.SelectToken("commit.committer.date")?.ToString() ?? "")
                                     : (item["published_at"]?.ToString() ?? item["created_at"]?.ToString() ?? "");
                                 string dateStr = "";
-                                DateTime dtParsed;
-                                if (!string.IsNullOrEmpty(rawDate) && DateTime.TryParse(rawDate, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out dtParsed))
-                                    dateStr = dtParsed.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+                                DateTimeOffset dtoParsed;
+                                if (!string.IsNullOrEmpty(rawDate) && DateTimeOffset.TryParse(rawDate, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out dtoParsed))
+                                    dateStr = dtoParsed.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
                                 string htmlUrl = item["html_url"]?.ToString() ?? GitHubRepoUrl;
 
                                 string badgeText = mode == "dev" ? "COMMIT" : "RELEASE";
