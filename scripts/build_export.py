@@ -26,6 +26,7 @@ IMPORT_SB_PATH = ROOT / "import.sb"
 UPDATE_SB_PATH = ROOT / "update.sb"
 SHA256SUMS_PATH = ROOT / "SHA256SUMS"
 README_PATH = ROOT / "README.md"
+CATALOG_JSON_PATH = ROOT / "plugin.catalog.json"
 
 # Deterministic UUIDv5 namespace for neoshadow02/sbot_ai_chat
 NAMESPACE_SBOT_AICHAT = uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/neoshadow02/sbot_ai_chat")
@@ -506,24 +507,39 @@ def verify_packages(import_sb: str, update_sb: str, cs_bytes: bytes, expected_ve
     assert "HashSet<" not in cs_text, "main.cs must NOT use HashSet<T> (.NET 4.8 System.Core.dll trap)"
 
 
+def sync_catalog(version: str):
+    if not CATALOG_JSON_PATH.exists() or not version:
+        return
+    data = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+    if data.get("version") != version:
+        data["version"] = version
+        CATALOG_JSON_PATH.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        print(f"[OK] Synced plugin.catalog.json version -> {version}")
+
+
 def sync_readme_import_block(import_sb: str):
     if not README_PATH.exists():
         return
     readme = README_PATH.read_text(encoding="utf-8")
-    marker_start = "<!-- IMPORT_SB_START -->"
-    marker_end = "<!-- IMPORT_SB_END -->"
-    if marker_start in readme and marker_end in readme:
-        pattern = re.compile(re.escape(marker_start) + r".*?" + re.escape(marker_end), re.DOTALL)
-        replacement = f"{marker_start}\n```text\n{import_sb}\n```\n{marker_end}"
-        updated = pattern.sub(replacement, readme, count=1)
-        README_PATH.write_text(updated, encoding="utf-8")
-        print(f"[OK] Synced import.sb block in {README_PATH.name}")
+    marker_pat = re.compile(
+        r"(<!--\s*IMPORT_SB_START\s*-->[\s\S]*?```[^\n]*\n)(.*?)(\n```[\s\S]*?<!--\s*IMPORT_SB_END\s*-->)",
+        re.DOTALL,
+    )
+    if marker_pat.search(readme):
+        updated = marker_pat.sub(lambda m: m.group(1) + import_sb + m.group(3), readme, count=1)
+        if updated != readme:
+            README_PATH.write_text(updated, encoding="utf-8", newline="\n")
+            print(f"[OK] Synced import.sb block in {README_PATH.name}")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Build & verify Streamer.bot import.sb and update.sb packages.")
-    parser.add_argument("--sync-readme", action="store_true", help="Sync inline import.sb block in README.md")
-    parser.add_argument("--verify-only", action="store_true", help="Verify existing import.sb and update.sb without overwriting")
+    parser.add_argument("--sync-readme", action="store_true", help="Sync inline import.sb block in README.md (now enabled by default)")
+    parser.add_argument("--verify", "--verify-only", dest="verify_only", action="store_true", help="Verify existing import.sb and update.sb without overwriting")
     args = parser.parse_args()
 
     cs_bytes = MAIN_CS_PATH.read_bytes()
@@ -534,11 +550,14 @@ def main():
         import_sb = IMPORT_SB_PATH.read_text(encoding="ascii").strip()
         update_sb = UPDATE_SB_PATH.read_text(encoding="ascii").strip()
         verify_packages(import_sb, update_sb, cs_bytes, version)
+        if CATALOG_JSON_PATH.exists():
+            catalog = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+            assert catalog.get("version") == version, f"plugin.catalog.json version ({catalog.get('version')}) != ScriptVersion ({version})"
         if README_PATH.exists():
             readme = README_PATH.read_text(encoding="utf-8")
             if "<!-- IMPORT_SB_START -->" in readme:
                 assert import_sb in readme, "README.md import block is out of sync with import.sb!"
-        print(f"[OK] Verified import.sb & update.sb (v{version})")
+        print(f"[OK] Verified import.sb, update.sb, catalog & README (v{version})")
         return
 
     full_obj, update_obj = build_packages(cs_bytes, version)
@@ -555,8 +574,8 @@ def main():
     print(f"[OK] Built & verified import.sb ({len(import_sb)} bytes) and update.sb ({len(update_sb)} bytes) for v{version}")
     print(f"[OK] Updated SHA256SUMS (import.sb={import_sha[:12]}..., update.sb={update_sha[:12]}...)")
 
-    if args.sync_readme:
-        sync_readme_import_block(import_sb)
+    sync_catalog(version)
+    sync_readme_import_block(import_sb)
 
 
 if __name__ == "__main__":
