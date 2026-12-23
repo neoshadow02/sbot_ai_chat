@@ -6653,15 +6653,65 @@ public class CPHInline
                         try
                         {
                             JArray arr = JArray.Parse(json);
-                            txtChangelogMeta.Text = arr.Count + " Einträge (" + mode + ")";
+                            txtChangelogMeta.Text = "Quelle: " + GitHubRepoOwner + "/" + GitHubRepoName + " (Branch: " + (mode == "dev" ? "dev" : "main") + ")  •  " + arr.Count + " Einträge  •  Stand: " + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
                             for (int i = 0; i < arr.Count; i++)
                             {
                                 JObject item = arr[i] as JObject;
                                 if (item == null) continue;
-                                string title = mode == "dev" ? (item.SelectToken("commit.message")?.ToString() ?? "").Split('\n')[0] : (item["name"]?.ToString() ?? item["tag_name"]?.ToString() ?? "");
-                                string meta = mode == "dev" ? ((item["sha"]?.ToString() ?? "").Length >= 7 ? item["sha"].ToString().Substring(0, 7) : "") : (item["tag_name"]?.ToString() ?? "");
-                                var card = new Border { Background = brush(23, 23, 30), BorderBrush = brush(50, 50, 66), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 6) };
-                                card.Child = new TextBlock { Text = "[" + meta + "]  " + title, Foreground = brush(235, 235, 245), FontSize = 12, TextWrapping = TextWrapping.Wrap };
+                                string title = mode == "dev"
+                                    ? (item.SelectToken("commit.message")?.ToString() ?? "").Split('\n')[0].Trim()
+                                    : (item["name"]?.ToString() ?? item["tag_name"]?.ToString() ?? "").Trim();
+                                string shaOrTag = mode == "dev"
+                                    ? ((item["sha"]?.ToString() ?? "").Length >= 7 ? item["sha"].ToString().Substring(0, 7) : "")
+                                    : (item["tag_name"]?.ToString() ?? "");
+                                string rawDate = mode == "dev"
+                                    ? (item.SelectToken("commit.author.date")?.ToString() ?? item.SelectToken("commit.committer.date")?.ToString() ?? "")
+                                    : (item["published_at"]?.ToString() ?? item["created_at"]?.ToString() ?? "");
+                                string dateStr = "";
+                                DateTime dtParsed;
+                                if (!string.IsNullOrEmpty(rawDate) && DateTime.TryParse(rawDate, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out dtParsed))
+                                    dateStr = dtParsed.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+                                string htmlUrl = item["html_url"]?.ToString() ?? GitHubRepoUrl;
+
+                                string badgeText = mode == "dev" ? "COMMIT" : "RELEASE";
+                                string lowerT = title.ToLowerInvariant();
+                                if (mode == "dev")
+                                {
+                                    if (lowerT.StartsWith("fix") || lowerT.Contains("bugfix") || lowerT.Contains("hotfix")) badgeText = "FIX";
+                                    else if (lowerT.StartsWith("feat") || lowerT.StartsWith("add ")) badgeText = "FEAT";
+                                    else if (lowerT.StartsWith("chore") || lowerT.StartsWith("refactor") || lowerT.StartsWith("docs")) badgeText = "CHORE";
+                                }
+
+                                SolidColorBrush bBg = brush(34, 34, 46);
+                                SolidColorBrush bBd = brush(78, 78, 102);
+                                SolidColorBrush bFg = brush(210, 210, 228);
+                                if (badgeText == "FIX") { bBg = brush(20, 50, 34); bBd = brush(34, 197, 94); bFg = brush(74, 222, 128); }
+                                else if (badgeText == "FEAT" || badgeText == "RELEASE") { bBg = brush(46, 34, 72); bBd = brush(145, 70, 255); bFg = brush(196, 155, 255); }
+
+                                var card = new Border { Background = brush(23, 23, 30), BorderBrush = brush(50, 50, 66), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 0, 8) };
+                                var stack = new StackPanel();
+                                var topDock = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 6) };
+
+                                string openUrl = htmlUrl;
+                                var btnOpen = new Button { Content = "↗ GitHub", Style = (Style)win.FindResource("DarkButton"), Padding = new Thickness(10, 3, 10, 3), FontSize = 11.5 };
+                                btnOpen.Click += delegate { try { Process.Start(new ProcessStartInfo(openUrl) { UseShellExecute = true }); } catch { } };
+                                DockPanel.SetDock(btnOpen, Dock.Right);
+                                topDock.Children.Add(btnOpen);
+
+                                var leftMeta = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                                var badge = new Border { Background = bBg, BorderBrush = bBd, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 8, 0) };
+                                badge.Child = new TextBlock { Text = badgeText, Foreground = bFg, FontSize = 10.5, FontWeight = FontWeights.Bold };
+                                leftMeta.Children.Add(badge);
+                                if (!string.IsNullOrEmpty(shaOrTag))
+                                    leftMeta.Children.Add(new TextBlock { Text = shaOrTag, Foreground = brush(167, 139, 250), FontFamily = new FontFamily("Consolas"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+                                if (!string.IsNullOrEmpty(dateStr))
+                                    leftMeta.Children.Add(new TextBlock { Text = dateStr, Foreground = brush(140, 140, 165), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
+                                DockPanel.SetDock(leftMeta, Dock.Left);
+                                topDock.Children.Add(leftMeta);
+
+                                stack.Children.Add(topDock);
+                                stack.Children.Add(new TextBlock { Text = title, Foreground = brush(240, 240, 248), FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                                card.Child = stack;
                                 pnlChangelogList.Children.Add(card);
                             }
                         }
